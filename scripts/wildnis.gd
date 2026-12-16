@@ -19,15 +19,22 @@ const WA := 3      # Wasser
 const SA := 4      # Sand/Ufer
 const ST := 5      # Felsboden
 const SW := 6      # Sumpf
+const SN := 7      # Schneefeld (seltenes Gebiet weit draußen)
+const AU := 8      # Herbstwald (seltenes Gebiet weit draußen)
+const MU := 9      # Pilzwald (seltenes Gebiet ganz weit draußen)
+const BIOME_NAMES := {SN: "Schneefeld", AU: "Herbstwald", MU: "Pilzwald"}
 
 const TREES := ["tree1", "tree2", "pine", "ftree", "apple"]
-const SOLID_K := ["tree1", "tree2", "pine", "ftree", "apple", "boulder", "rock", "ore", "berry_r", "berry_o", "bush2", "chest", "stump", "log"]
+const SOLID_K := ["tree1", "tree2", "pine", "ftree", "apple", "boulder", "rock", "ore", "berry_r", "berry_o", "bush2", "chest", "stump", "log", "gmush", "snowman"]
 
 var g
 var seed_v := 20261206
 var n_elev := FastNoiseLite.new()
 var n_moist := FastNoiseLite.new()
 var n_warp := FastNoiseLite.new()
+var n_bio := FastNoiseLite.new()
+var _last_bio := -1
+var found_bio := {}            # entdeckte seltene Gebiete
 var chunks := {}               # Vector2i -> {"tiles": PackedByteArray, "objs": Array}
 var removed := {}              # "cx,cy" -> {Index: Tag (-1 = weg, sonst Pflücktag)}
 var fires := {}                # "rx,ry" -> {"lit": bool, "portal": bool, "name": String}
@@ -66,6 +73,9 @@ const ANIMALS := ["deer", "bunny", "fox", "deer", "bunny"]
 const MEAT := {"deer": 3, "bunny": 1, "fox": 2}
 const DAY_FOES := {
 	FO: ["wolf", "boar", "snake", "wasp", "spider"],
+	SN: ["wolf", "iceblob", "frostguard", "wolf", "iceblob"],
+	AU: ["boar", "wolf", "spider", "snake", "bear", "wasp"],
+	MU: ["spore", "spore", "kslime", "eye", "slime", "snake"],
 	GR: ["kslime", "wasp", "boar", "wolf"],
 	ME: ["kslime", "wasp", "slime"],
 	ST: ["goblin", "goblin2", "bat", "kobold"],
@@ -105,6 +115,10 @@ func _init_noise() -> void:
 	n_moist.fractal_octaves = 3
 	n_warp.seed = seed_v + 991
 	n_warp.frequency = 0.05
+	n_bio.seed = seed_v + 4242
+	n_bio.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n_bio.frequency = 0.0075
+	n_bio.fractal_octaves = 2
 
 
 # ---------------------------------------------------------------- Erzeugung
@@ -128,6 +142,16 @@ func _tile_kind(tx: int, ty: int) -> int:
 		return SA
 	if e > 0.42:
 		return ST
+	# seltene Gebiete erst weit draußen: Schnee, Herbstwald, Pilzwald
+	if d > 70.0:
+		var b := n_bio.get_noise_2d(tx, ty)
+		var edge := clampf((110.0 - d) / 40.0, 0.0, 1.0) * 0.2
+		if b > 0.3 + edge:
+			return SN
+		if b < -0.3 - edge:
+			return AU
+		if d > 95.0 and absf(b) < 0.12 and m > 0.15:
+			return MU
 	if m > 0.42 and e < -0.12:
 		return SW
 	if m > 0.12:
@@ -300,6 +324,35 @@ func _chunk(ck: Vector2i) -> Dictionary:
 				SA:
 					if r < 0.03:
 						o = "rock"
+				SN:
+					if grid_ok and r < 0.34:
+						o = ["pine", "ftree", "pine", "ftree"][v % 4]
+					elif r > 0.985:
+						o = "boulder"
+					elif r > 0.97:
+						o = "rock"
+					elif r > 0.955:
+						o = "icec"
+					elif r > 0.95 and grid_ok:
+						o = "snowman"
+				AU:
+					if grid_ok and r < 0.5:
+						o = ["tree2", "tree1", "tree2", "apple", "tree2", "tree1"][v % 6]
+					elif r > 0.965:
+						o = "mushroom"
+					elif r > 0.93:
+						o = "laub"
+					elif r > 0.925:
+						o = "kuerbis"
+					elif r > 0.915:
+						o = "berry_r"
+				MU:
+					if grid_ok and r < 0.26:
+						o = "gmush"
+					elif r > 0.86:
+						o = "mushroom"
+					elif r > 0.84:
+						o = "glowcap"
 				SW:
 					if r < 0.08:
 						o = "bush2"
@@ -321,6 +374,10 @@ func _chunk(ck: Vector2i) -> Dictionary:
 			var idx := objs.size()
 			var st = rem.get(idx, null)
 			var ob := {"k": o, "p": p, "v": v, "shake": 0.0, "hp": _hp_of(o), "ripe": true, "i": idx, "ck": key, "snow": true}
+			if k == SN:
+				ob["bio"] = 3
+			elif k == AU:
+				ob["bio"] = 2
 			if st != null:
 				if int(st) < 0:
 					objs.append({"k": "", "i": idx})
@@ -346,8 +403,10 @@ func _hp_of(o: String) -> int:
 			return 5
 		"ore":
 			return 6
-		"rock", "stump", "log", "bush2":
+		"rock", "stump", "log", "bush2", "snowman":
 			return 2
+		"gmush":
+			return 4
 	return 1
 
 
@@ -372,7 +431,7 @@ func blocked(p: Vector2) -> bool:
 	if kind_at(t.x, t.y) == WA:
 		return true
 	var bk: Dictionary = blocks.get("%d,%d" % [t.x, t.y], {})
-	if not bk.is_empty() and bk.has("o") and _bdef(str(bk["o"]))[5]:
+	if not bk.is_empty() and bk.has("o") and (_bdef(str(bk["o"]))[5] or (str(bk["o"]) == "door" and bool(bk.get("c", false)))):
 		return true
 	# Waldtor-Pfosten
 	var gp := gate_pos()
@@ -458,6 +517,16 @@ func update(delta: float) -> void:
 	_update_mobs(delta)
 	var t := tile_of(g.player)
 	far_tiles = maxi(far_tiles, int(Vector2(t).length()))
+	var kb := kind_at(t.x, t.y)
+	var bio := kb if BIOME_NAMES.has(kb) else -1
+	if bio != _last_bio:
+		if bio >= 0:
+			g._say("Du betrittst: %s" % BIOME_NAMES[bio])
+			if not found_bio.has(str(bio)):
+				found_bio[str(bio)] = true
+				g._play("powerup", -10.0, 1.2)
+				g._stat_add("gebiete", 1)
+		_last_bio = bio
 	for ck in chunks.keys():
 		for ob in chunks[ck]["objs"]:
 			if float(ob.get("shake", 0.0)) > 0.0:
@@ -561,6 +630,18 @@ func hint() -> String:
 			return "E - Schatztruhe öffnen"
 		"boulder", "rock", "ore":
 			return "Spitzhacke (4): abbauen"
+		"icec":
+			return "E - Eiskristall abbrechen"
+		"snowman":
+			return "E - Schneemann (Axt: umwerfen)"
+		"laub":
+			return "E - im Laubhaufen wühlen"
+		"kuerbis":
+			return "E - Wildkürbis ernten"
+		"gmush":
+			return "Axt (3): Riesenpilz fällen"
+		"glowcap":
+			return "E - Leuchtpilz pflücken"
 	return ""
 
 
@@ -581,6 +662,11 @@ func interact(from_hold: bool = false) -> void:
 		if bb.get("o", "") == "bed":
 			g.sleep_in_bed()
 			return
+		if bb.get("o", "") == "door" and tile_of(g.player) != bt:
+			bb["c"] = not bool(bb.get("c", false))
+			g._play("chop", -10.0, 1.6 if bool(bb["c"]) else 1.3)
+			g._say("Tür zu" if bool(bb["c"]) else "Tür auf")
+			return
 		var poi := _poi_target()
 		if not poi.is_empty():
 			_poi_use(poi)
@@ -595,6 +681,8 @@ func interact(from_hold: bool = false) -> void:
 	var k: String = ob["k"]
 	var p: Vector2 = ob["p"]
 	var tid: String = g._tool_id(g.selected) if g.selected < g.TOOLS.size() else ""
+	if _bio_interact(ob, k, p, tid):
+		return
 	if k == "mushroom":
 		var roll := randf()
 		if roll < 0.12:
@@ -743,6 +831,7 @@ func _fire_menu(f: Dictionary) -> void:
 		ch.append({"label": "Portal: nach Hause teleportieren", "wild": "home"})
 	else:
 		ch.append({"label": "Portal erschaffen (1 Portal-Schriftrolle, du hast %d)" % g.portal_scrolls, "wild": "make", "key": key})
+	ch.insert(1, {"label": "Kochen und braten (du hast %d Fleisch)" % int(g.forage.get("fleisch", 0)), "wild": "cook"})
 	ch.append({"label": "Weiter erkunden", "bye": true})
 	g.dlg = {"npc": "wild", "title": str(st.get("name", "Lagerplatz")), "lines": [_fire_line(st)], "i": 0, "t": 99.0, "after": "", "choices": ch, "sel": 0}
 
@@ -776,6 +865,15 @@ func dlg_action(opt: Dictionary) -> void:
 			flash = 1.0
 		"home":
 			g.teleport_home()
+		"cook":
+			g.menu_open = true
+			g.menu_page = "cooking"
+			g.menu_sel = 0
+			for ri in g.RECIPES.size():
+				if str(g.RECIPES[ri]["id"]) == "wildsteak":
+					g.menu_sel = ri
+			g.cook_msg = "Am Lagerfeuer: Fleisch braten!"
+			g._play("menu", -4.0)
 		"goto":
 			teleport_to(str(opt["key"]))
 
@@ -815,6 +913,16 @@ func lights() -> Array:
 	for f in _fires_near(g.player, 1):
 		if bool(fires.get(f["key"], {}).get("lit", false)):
 			out.append([f["p"] + Vector2(0, -8), 110.0, 1.2, Color(1.0, 0.7, 0.35)])
+	if _night_amt() > 0.05:
+		var n := 0
+		for ob in _objs_near(g.player, 1):
+			if n >= 8:
+				break
+			if ob["k"] == "gmush" or ob["k"] == "glowcap":
+				if (ob["p"] as Vector2).distance_to(g.player) < 260.0:
+					out.append([ob["p"] + Vector2(0, -20 if ob["k"] == "gmush" else -4), 70.0 if ob["k"] == "gmush" else 34.0, 0.9,
+						Color(0.4, 0.95, 1.0) if int(ob["v"]) % 2 == 0 else Color(1.0, 0.5, 0.95)])
+					n += 1
 	return out
 
 
@@ -847,6 +955,22 @@ func draw(view: Rect2) -> void:
 				ST:
 					g.draw_texture_rect_region(_gt("graveyard"), Rect2(pos, Vector2(T, T)), Rect2(float(posmod(tx, 6)) * 16.0, float(posmod(ty, 6)) * 16.0, 16, 16),
 							Color(1.15, 1.1, 1.0))
+				SN:
+					_draw_snow_tile(pos, tx, ty, h)
+				AU:
+					var gca: Vector2i = g.GRASS_PLAIN[h % 4]
+					g.draw_texture_rect_region(g.TEX_TILESET, Rect2(pos, Vector2(T, T)), Rect2(gca.x, gca.y, 16, 16), Color(0.98, 0.74, 0.42))
+					for li in 2 + h % 3:
+						var lh := _h(tx * 3 + li, ty, 31)
+						var lc: Color = [Color(0.92, 0.45, 0.15), Color(0.8, 0.25, 0.12), Color(0.95, 0.7, 0.2), Color(0.62, 0.32, 0.12)][lh % 4]
+						g.draw_rect(Rect2(pos + Vector2(1 + lh % 13, 1 + (lh >> 5) % 13), Vector2(2 + (lh >> 9) % 2, 1 + (lh >> 11) % 2)), lc)
+				MU:
+					var gcm: Vector2i = g.GRASS_PLAIN[h % 4]
+					g.draw_texture_rect_region(g.TEX_TILESET, Rect2(pos, Vector2(T, T)), Rect2(gcm.x, gcm.y, 16, 16), Color(0.6, 0.5, 0.72))
+					if h % 4 == 0:
+						var night_a := 0.35 + 0.5 * _night_amt()
+						g.draw_rect(Rect2(pos + Vector2(2 + h % 11, 3 + (h >> 4) % 10), Vector2(1, 1)), Color(0.5, 1.0, 0.95, night_a))
+						g.draw_rect(Rect2(pos + Vector2(9 - h % 5, 9 + (h >> 6) % 5), Vector2(1, 1)), Color(1.0, 0.6, 1.0, night_a))
 				_:
 					var gc: Vector2i = g.GRASS_PLAIN[h % 4] if h % 10 < 7 else g.GRASS_DECO[h % 4]
 					var mod := gm
@@ -864,6 +988,16 @@ func draw(view: Rect2) -> void:
 						g.draw_set_transform(pos + Vector2(8, 9), 0.0, Vector2(1.0, 0.45))
 						g.draw_circle(Vector2.ZERO, 5.0, Color(0.25, 0.4, 0.45, 0.65))
 						g.draw_set_transform(Vector2.ZERO)
+			if k != SN and k != WA:
+				if kind_at(tx, ty - 1) == SN:
+					g.draw_rect(Rect2(pos.x, pos.y, T, 3), Color(0.93, 0.95, 1.0, 0.8))
+					g.draw_rect(Rect2(pos.x + (h % 5) * 2, pos.y + 3, 5, 1), Color(0.93, 0.95, 1.0, 0.6))
+				if kind_at(tx - 1, ty) == SN:
+					g.draw_rect(Rect2(pos.x, pos.y, 2, T), Color(0.93, 0.95, 1.0, 0.7))
+				if kind_at(tx + 1, ty) == SN:
+					g.draw_rect(Rect2(pos.x + T - 2, pos.y, 2, T), Color(0.93, 0.95, 1.0, 0.7))
+				if kind_at(tx, ty + 1) == SN:
+					g.draw_rect(Rect2(pos.x, pos.y + T - 2, T, 2), Color(0.93, 0.95, 1.0, 0.7))
 			# Ufer: nasser Rand neben Wasser
 			if kind_at(tx, ty - 1) == WA:
 				g.draw_rect(Rect2(pos.x, pos.y, T, 2), Color(0.9, 0.97, 1.0, 0.5 + 0.2 * sin(g.anim_t * 2.0 + tx)))
@@ -918,7 +1052,7 @@ func collect(view: Rect2, ents: Array) -> void:
 		var ty := int(parts2[1])
 		if tx < bt0.x or tx > bt1.x or ty < bt0.y or ty > bt1.y:
 			continue
-		ents.append([ORIGIN.y + ty * T + T - 1.0, 95, [tx, ty, str(bk["o"])]])
+		ents.append([ORIGIN.y + ty * T + T - 1.0, 95, [tx, ty, str(bk["o"]) + ("_c" if bool(bk.get("c", false)) else "")]])
 
 
 func draw_ent(kind: int, d) -> void:
@@ -929,6 +1063,14 @@ func draw_ent(kind: int, d) -> void:
 			_draw_chest(ob["p"])
 		elif k == "ore":
 			_draw_ore(ob["p"], int(ob["v"]))
+		elif k in ["icec", "snowman", "laub", "kuerbis", "gmush", "glowcap"]:
+			_draw_bio_obj(ob)
+		elif ob.has("bio"):
+			# Gebiets-Jahreszeit: im Schneefeld immer Winter, im Herbstwald immer Herbst
+			var sv: int = g.season
+			g.season = int(ob["bio"])
+			g._draw_decor(ob)
+			g.season = sv
 		else:
 			g._draw_decor(ob)
 	elif kind == 91:
@@ -1064,7 +1206,7 @@ func water_depth(tx: int, ty: int) -> float:
 # ---------------------------------------------------------------- Speichern
 
 func save() -> Dictionary:
-	return {"seed": seed_v, "removed": removed, "fires": fires, "explored": explored.size(), "far": far_tiles, "nests": nests_done.keys(), "blocks": blocks}
+	return {"seed": seed_v, "removed": removed, "fires": fires, "explored": explored.size(), "far": far_tiles, "nests": nests_done.keys(), "blocks": blocks, "bio": found_bio.keys()}
 
 
 func load_from(d: Dictionary) -> void:
@@ -1083,6 +1225,9 @@ func load_from(d: Dictionary) -> void:
 	var bl: Dictionary = d.get("blocks", {})
 	for bk in bl.keys():
 		blocks[str(bk)] = bl[bk]
+	found_bio = {}
+	for bk2 in d.get("bio", []):
+		found_bio[str(bk2)] = true
 	nests_done = {}
 	for nk in d.get("nests", []):
 		nests_done[str(nk)] = true
@@ -1664,6 +1809,13 @@ func draw_block_at(c: CanvasItem, id: String, p: Vector2, a: float, tx: int = 0,
 				c.draw_rect(Rect2(p.x + 4, p.y + T - H + 4, 8, 6), Color(0.6, 0.82, 0.95, a))
 				c.draw_rect(Rect2(p.x + 8, p.y + T - H + 4, 1, 6), Color(0.3, 0.2, 0.12, a))
 				c.draw_rect(Rect2(p.x + 5, p.y + T - H + 5, 2, 1), Color(1, 1, 1, 0.7 * a))
+		"door_c":
+			c.draw_rect(Rect2(p.x, p.y - H, T, T + H - 2), Color(0.42, 0.27, 0.14, a))
+			c.draw_rect(Rect2(p.x + 2, p.y - H + 2, T - 4, T + H - 5), Color(0.62, 0.42, 0.24, a))
+			for yy in [p.y - H + 5, p.y + 5]:
+				c.draw_rect(Rect2(p.x + 2, yy, T - 4, 1), Color(0.48, 0.3, 0.16, a))
+			c.draw_rect(Rect2(p.x + 7, p.y - H + 2, 1, T + H - 5), Color(0.5, 0.32, 0.17, a))
+			c.draw_rect(Rect2(p.x + 11, p.y - 1, 2, 2), Color(1.0, 0.85, 0.3, a))
 		"door":
 			c.draw_rect(Rect2(p.x, p.y - H, 2, T + H - 2), Color(0.42, 0.27, 0.14, a))
 			c.draw_rect(Rect2(p.x + T - 2, p.y - H, 2, T + H - 2), Color(0.42, 0.27, 0.14, a))
@@ -1713,3 +1865,267 @@ func draw_ghost() -> void:
 	var b: Array = BLOCKS[build_sel]
 	draw_block_at(g, str(b[0]), p + (Vector2(0, -12) if str(b[4]) == "r" else Vector2.ZERO), 0.55)
 	g.draw_rect(Rect2(p, Vector2(T, T)), Color(0.4, 1.0, 0.5, 0.9) if ok else Color(1.0, 0.35, 0.3, 0.9), false, 1.0)
+
+
+# ---------------------------------------------------------------- Seltene Gebiete
+
+func _night_amt() -> float:
+	return 1.0 if is_night() else 0.0
+
+
+func _draw_snow_tile(pos: Vector2, tx: int, ty: int, h: int) -> void:
+	var sh := 0.94 + float(h % 7) * 0.008
+	g.draw_rect(Rect2(pos, Vector2(T, T)), Color(0.86 * sh, 0.9 * sh, 0.98 * sh))
+	# Schneewehen: weiche hellere und dunklere Flecken
+	var w := n_warp.get_noise_2d(tx * 3.0, ty * 3.0)
+	if w > 0.15:
+		g.draw_rect(Rect2(pos, Vector2(T, T)), Color(1, 1, 1, 0.35 * minf(1.0, (w - 0.15) * 3.0)))
+	elif w < -0.25:
+		g.draw_rect(Rect2(pos, Vector2(T, T)), Color(0.55, 0.65, 0.85, 0.18))
+	if h % 3 == 0:
+		g.draw_rect(Rect2(pos + Vector2(3 + h % 9, 4 + (h >> 4) % 9), Vector2(3, 1)), Color(0.72, 0.78, 0.92, 0.7))
+	if h % 5 == 1:
+		var tw := 0.5 + 0.5 * sin(g.anim_t * 3.0 + float(h % 50))
+		g.draw_rect(Rect2(pos + Vector2(2 + (h >> 3) % 12, 2 + (h >> 7) % 12), Vector2(1, 1)), Color(1, 1, 1, tw))
+
+
+func _draw_bio_obj(ob: Dictionary) -> void:
+	var p: Vector2 = ob["p"]
+	var v: int = int(ob["v"])
+	var sx := roundf(sin(float(ob.get("shake", 0.0)) * 70.0) * 1.5) if float(ob.get("shake", 0.0)) > 0.0 else 0.0
+	p.x += sx
+	match str(ob["k"]):
+		"icec":
+			g.draw_set_transform(p + Vector2(0, -2), 0.0, Vector2(1.0, 0.4))
+			g.draw_circle(Vector2.ZERO, 6.0, Color(0, 0, 0, 0.18))
+			g.draw_set_transform(Vector2.ZERO)
+			var tw := 0.6 + 0.4 * sin(g.anim_t * 2.5 + v)
+			for c in [[-4.0, 9.0, 3.0], [0.0, 13.0, 4.0], [4.0, 8.0, 3.0]]:
+				var bx: float = p.x + c[0]
+				var hh: float = c[1]
+				var ww: float = c[2]
+				g.draw_colored_polygon(PackedVector2Array([Vector2(bx - ww * 0.5, p.y - 1), Vector2(bx, p.y - 1 - hh), Vector2(bx + ww * 0.5, p.y - 1)]), Color(0.6, 0.85, 1.0, 0.92))
+				g.draw_line(Vector2(bx - 0.5, p.y - 2), Vector2(bx - 0.5, p.y - hh + 1), Color(1, 1, 1, 0.7 * tw), 1.0)
+			g.draw_circle(p + Vector2(0, -8), 7.0, Color(0.6, 0.9, 1.0, 0.1 * tw))
+		"snowman":
+			g.draw_set_transform(p + Vector2(0, -1), 0.0, Vector2(1.0, 0.4))
+			g.draw_circle(Vector2.ZERO, 8.0, Color(0, 0, 0, 0.2))
+			g.draw_set_transform(Vector2.ZERO)
+			g.draw_circle(p + Vector2(0, -6), 7.0, Color(0.94, 0.96, 1.0))
+			g.draw_circle(p + Vector2(0, -16), 5.0, Color(0.97, 0.98, 1.0))
+			g.draw_arc(p + Vector2(0, -6), 7.0, 0.3, 2.8, 10, Color(0.75, 0.8, 0.92), 1.0)
+			g.draw_rect(Rect2(p.x - 2, p.y - 18, 1, 1), Color(0.1, 0.1, 0.1))
+			g.draw_rect(Rect2(p.x + 1, p.y - 18, 1, 1), Color(0.1, 0.1, 0.1))
+			g.draw_rect(Rect2(p.x, p.y - 16, 3, 1), Color(1.0, 0.55, 0.15))
+			var sc: Color = [Color(0.85, 0.2, 0.2), Color(0.25, 0.45, 0.85), Color(0.2, 0.65, 0.35)][v % 3]
+			g.draw_rect(Rect2(p.x - 4, p.y - 12, 8, 2), sc)
+			g.draw_rect(Rect2(p.x + 2, p.y - 11, 2, 4), sc)
+			g.draw_rect(Rect2(p.x - 4, p.y - 22, 8, 2), Color(0.15, 0.15, 0.18))
+			g.draw_rect(Rect2(p.x - 3, p.y - 26, 6, 4), Color(0.15, 0.15, 0.18))
+			g.draw_line(p + Vector2(-6, -8), p + Vector2(-11, -12), Color(0.4, 0.26, 0.14), 1.0)
+			g.draw_line(p + Vector2(6, -8), p + Vector2(11, -13), Color(0.4, 0.26, 0.14), 1.0)
+		"laub":
+			var cols := [Color(0.9, 0.42, 0.14), Color(0.78, 0.24, 0.12), Color(0.95, 0.68, 0.2), Color(0.6, 0.3, 0.12)]
+			g.draw_set_transform(p + Vector2(0, -2), 0.0, Vector2(1.0, 0.5))
+			g.draw_circle(Vector2.ZERO, 9.0, Color(0, 0, 0, 0.15))
+			g.draw_circle(Vector2(0, -2), 8.0, cols[3])
+			g.draw_set_transform(Vector2.ZERO)
+			for i in 14:
+				var lh := _h(v * 31 + i, int(p.x), 5)
+				g.draw_rect(Rect2(p.x - 7 + lh % 14, p.y - 7 + (lh >> 4) % 6, 3, 2), cols[lh % 4])
+		"kuerbis":
+			g.draw_set_transform(p + Vector2(0, -1), 0.0, Vector2(1.0, 0.4))
+			g.draw_circle(Vector2.ZERO, 7.0, Color(0, 0, 0, 0.2))
+			g.draw_set_transform(Vector2.ZERO)
+			g.draw_set_transform(p + Vector2(0, -5), 0.0, Vector2(1.25, 1.0))
+			g.draw_circle(Vector2.ZERO, 5.0, Color(0.9, 0.48, 0.1))
+			g.draw_set_transform(Vector2.ZERO)
+			g.draw_line(p + Vector2(-2, -9), p + Vector2(-2, -1), Color(0.72, 0.34, 0.06), 1.0)
+			g.draw_line(p + Vector2(2, -9), p + Vector2(2, -1), Color(0.72, 0.34, 0.06), 1.0)
+			g.draw_rect(Rect2(p.x - 3, p.y - 8, 2, 1), Color(1.0, 0.72, 0.35))
+			g.draw_rect(Rect2(p.x, p.y - 12, 1, 3), Color(0.35, 0.45, 0.15))
+			g.draw_rect(Rect2(p.x + 1, p.y - 12, 3, 2), Color(0.35, 0.6, 0.2))
+		"gmush":
+			var big := 1.0 + float(v % 3) * 0.18
+			var glow := _night_amt()
+			var cap: Color = [Color(0.85, 0.22, 0.25), Color(0.55, 0.35, 0.85), Color(0.95, 0.55, 0.2), Color(0.3, 0.6, 0.85)][v % 4]
+			var sway: float = g._wind_tilt(p.x, 0.6)
+			g.draw_set_transform(p + Vector2(0, -1), 0.0, Vector2(1.0, 0.4))
+			g.draw_circle(Vector2.ZERO, 11.0 * big, Color(0, 0, 0, 0.22))
+			g.draw_set_transform(Vector2.ZERO)
+			g.draw_rect(Rect2(p.x - 3 * big, p.y - 22 * big, 6 * big, 22 * big), Color(0.93, 0.88, 0.78))
+			g.draw_rect(Rect2(p.x - 3 * big, p.y - 22 * big, 2, 22 * big), Color(0.8, 0.74, 0.64))
+			g.draw_rect(Rect2(p.x - 4 * big, p.y - 14 * big, 8 * big, 2), Color(0.98, 0.95, 0.88))
+			var cp := p + Vector2(sway * 2.0, -24.0 * big)
+			g.draw_set_transform(cp, 0.0, Vector2(1.0, 0.62))
+			g.draw_circle(Vector2(0, 2), 15.0 * big, cap.darkened(0.35))
+			g.draw_circle(Vector2.ZERO, 14.0 * big, cap)
+			g.draw_circle(Vector2(-4, -5), 6.0 * big, cap.lightened(0.18))
+			for i in 6:
+				var dh := _h(v * 7 + i, i, 9)
+				var dp := Vector2(float(dh % 20) - 10.0, float((dh >> 5) % 12) - 7.0) * big
+				g.draw_circle(dp, 1.6 + float(dh % 3) * 0.6, Color(1, 1, 0.92, 0.95))
+			g.draw_set_transform(Vector2.ZERO)
+			if glow > 0.0:
+				g.draw_circle(cp, 18.0 * big, Color(cap.r, cap.g, cap.b, 0.12 * glow))
+				g.draw_circle(cp, 26.0 * big, Color(cap.r, cap.g, cap.b, 0.06 * glow))
+		"glowcap":
+			var gc: Color = Color(0.4, 0.95, 1.0) if v % 2 == 0 else Color(1.0, 0.5, 0.95)
+			var pl := 0.6 + 0.4 * sin(g.anim_t * 2.0 + v)
+			for i in 3:
+				var o := Vector2(float(i) * 4.0 - 4.0, float(i % 2) * 2.0)
+				g.draw_rect(Rect2(p.x + o.x - 0.5, p.y + o.y - 5, 1, 5), Color(0.85, 0.85, 0.8))
+				g.draw_set_transform(p + o + Vector2(0, -5), 0.0, Vector2(1.0, 0.6))
+				g.draw_circle(Vector2.ZERO, 2.5, gc)
+				g.draw_set_transform(Vector2.ZERO)
+				g.draw_circle(p + o + Vector2(0, -5), 5.0, Color(gc.r, gc.g, gc.b, 0.15 * pl + 0.2 * _night_amt()))
+
+
+func _bio_interact(ob: Dictionary, k: String, p: Vector2, tid: String) -> bool:
+	match k:
+		"icec":
+			if randf() < 0.35:
+				g.forage["juwel"] = int(g.forage["juwel"]) + 1
+				g._say("Im Eiskristall steckt ein Juwel!")
+				g._burst(p + Vector2(0, -8), "sparkle")
+			else:
+				g.stone += 2
+				g._say("+2 Stein (gefrorener Kristall)")
+			g._play("stone", -4.0, 1.5)
+			g._burst(p + Vector2(0, -6), "stone")
+			_take(ob)
+			return true
+		"snowman":
+			if tid != "axe":
+				g._say(["Der Schneemann grinst dich an.", "Schöner Schal!", "Brrr, hier ist es kalt."][randi() % 3])
+				ob["shake"] = 0.3
+				return true
+			g._say("Plopp! Unter dem Schneemann lag etwas: %d Münzen" % (20 + randi() % 40))
+			g.coins += 20 + randi() % 40
+			g._burst(p + Vector2(0, -10), "dust")
+			g._play("chop", -4.0, 0.8)
+			_take(ob)
+			return true
+		"laub":
+			var roll := randf()
+			if roll < 0.3:
+				var sk: String = g.CROP_KEYS[randi() % 12]
+				g.seeds[sk] = int(g.seeds.get(sk, 0)) + 2
+				g._say("Im Laub: 2 Samen (%s)" % g.CROPS[sk]["name"])
+			elif roll < 0.55:
+				g.forage["pfifferling"] = int(g.forage["pfifferling"]) + 1
+				g._say("Im Laub versteckt: ein Pfifferling")
+			elif roll < 0.62:
+				g.forage["trueffel"] = int(g.forage["trueffel"]) + 1
+				g._say("Ein Trüffel unter dem Laub!")
+			elif roll < 0.8:
+				var cn := 10 + randi() % 30
+				g.coins += cn
+				g._say("+%d Münzen im Laub" % cn)
+			else:
+				g._say("Nur raschelndes Laub")
+			for i in 8:
+				g._puff(p + Vector2(randf_range(-6, 6), -4), [Color(0.9, 0.42, 0.14), Color(0.95, 0.68, 0.2)][i % 2], Vector2(randf_range(-30, 30), randf_range(-40, -15)), 0.9, 1.0, 0.6)
+			g._play("harvest", -6.0, 0.8)
+			g.act_anim = "doing"
+			g.act_t = 0.0
+			_take(ob)
+			return true
+		"kuerbis":
+			g.harvest_inv["kuerbis"] = int(g.harvest_inv.get("kuerbis", 0)) + 1
+			g._say("+1 Kürbis (wild gewachsen)")
+			g._play("harvest", -6.0, 1.0)
+			g._burst(p + Vector2(0, -6), "leaf")
+			g.act_anim = "doing"
+			g.act_t = 0.0
+			_take(ob)
+			return true
+		"glowcap":
+			g.forage["pilz"] = int(g.forage["pilz"]) + 2
+			if randf() < 0.15:
+				g.forage["trueffel"] = int(g.forage["trueffel"]) + 1
+				g._say("Leuchtpilze und ein Trüffel!")
+			else:
+				g._say("+2 Pilze (sie leuchten noch ein bisschen)")
+			g._play("harvest", -6.0, 1.4)
+			g._burst(p + Vector2(0, -6), "sparkle")
+			g.act_anim = "doing"
+			g.act_t = 0.0
+			_take(ob)
+			return true
+		"gmush":
+			if tid != "axe":
+				g._say("Dafür brauchst du die Axt (3)")
+				return true
+			ob["hp"] = int(ob["hp"]) - int(g.tool_lv["axe"])
+			ob["shake"] = 0.35
+			g.face_left = p.x < g.player.x
+			g.act_anim = "axe"
+			g.act_t = 0.0
+			g._play("chop", -3.0, 0.75)
+			g._burst(p + Vector2(0, -20), "sparkle")
+			if int(ob["hp"]) > 0:
+				return true
+			var n := 3 + randi() % 3
+			g.forage["pilz"] = int(g.forage["pilz"]) + n
+			g.wood += 2
+			var msg := "Riesenpilz gefällt: +%d Pilze, +2 Holz" % n
+			if randf() < 0.3:
+				g.forage["steinpilz"] = int(g.forage["steinpilz"]) + 1
+				msg += ", ein Steinpilz"
+			if randf() < 0.1:
+				g.forage["trueffel"] = int(g.forage["trueffel"]) + 1
+				msg += " und ein Trüffel!"
+			g._say(msg)
+			g.shake_t = 0.2
+			g._fx(p + Vector2(0, -16))
+			_take(ob)
+			return true
+	return false
+
+
+## Wetter je Gebiet: Schneeflocken, fallendes Laub, schwebende Sporen (über allem, an der Kamera)
+func draw_overlay(view: Rect2) -> void:
+	var t := tile_of(g.player)
+	var k := kind_at(t.x, t.y)
+	if not BIOME_NAMES.has(k):
+		return
+	var at: float = g.anim_t
+	for i in 70:
+		var hx := float(_h(i, 1, 77) % 1000) / 1000.0
+		var hy := float(_h(i, 2, 77) % 1000) / 1000.0
+		var sp := 0.5 + float(_h(i, 3, 77) % 100) / 100.0
+		var x := 0.0
+		var y := 0.0
+		match k:
+			SN:
+				x = fposmod(hx * view.size.x + sin(at * 0.8 + i) * 12.0 + at * 8.0, view.size.x)
+				y = fposmod(hy * view.size.y + at * 22.0 * sp, view.size.y)
+				g.draw_rect(Rect2(view.position + Vector2(x, y), Vector2(1 + i % 2, 1 + i % 2)), Color(1, 1, 1, 0.85))
+			AU:
+				if i >= 22:
+					break
+				x = fposmod(hx * view.size.x + at * 14.0 * sp + sin(at * 1.3 + i) * 18.0, view.size.x)
+				y = fposmod(hy * view.size.y + at * 16.0 * sp, view.size.y)
+				var lc: Color = [Color(0.92, 0.45, 0.15), Color(0.8, 0.25, 0.12), Color(0.95, 0.7, 0.2)][i % 3]
+				var fl := absf(sin(at * 3.0 + i))
+				g.draw_rect(Rect2(view.position + Vector2(x, y), Vector2(1.0 + 2.0 * fl, 2)), lc)
+			MU:
+				if i >= 40:
+					break
+				x = fposmod(hx * view.size.x + sin(at * 0.5 + i) * 20.0, view.size.x)
+				y = fposmod(hy * view.size.y - at * 6.0 * sp, view.size.y)
+				var sc: Color = Color(0.5, 1.0, 0.95) if i % 2 == 0 else Color(1.0, 0.6, 1.0)
+				var pa := 0.35 + 0.35 * sin(at * 2.0 + i) + 0.3 * _night_amt()
+				g.draw_circle(view.position + Vector2(x, y), 1.2, Color(sc.r, sc.g, sc.b, clampf(pa, 0.1, 1.0)))
+
+
+## Für Tests: nächste Kachel eines Gebiets suchen (spiralförmig)
+func find_kind(kind: int, from_d: int = 60, to_d: int = 400) -> Vector2i:
+	for r in range(from_d, to_d, 6):
+		for a in 48:
+			var ang := TAU * float(a) / 48.0
+			var t := Vector2i(int(cos(ang) * r), int(sin(ang) * r))
+			if _tile_kind(t.x, t.y) == kind and _tile_kind(t.x + 3, t.y) == kind and _tile_kind(t.x, t.y + 3) == kind and _tile_kind(t.x - 3, t.y) == kind:
+				return t
+	return Vector2i(999999, 999999)

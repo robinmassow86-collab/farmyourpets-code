@@ -333,6 +333,10 @@ var RECIPES := [
 	{"id": "apfelsaft", "name": "Apfelsaft", "icon": "n_apfelsaft", "need": {"f:obst": 2}, "sell": 40},
 	{"id": "smoothie", "name": "Beeren-Smoothie", "icon": "n_smoothie", "need": {"f:obst": 2, "f:milch": 1}, "sell": 75},
 	{"id": "milchglas", "name": "Frische Milch", "icon": "n_milch", "need": {"f:milch": 1}, "sell": 25},
+	{"id": "wildsteak", "name": "Wildsteak", "icon": "96_steak_dish", "need": {"f:fleisch": 2}, "sell": 70},
+	{"id": "speck", "name": "Knuspriger Speck", "icon": "14_bacon_dish", "need": {"f:fleisch": 1}, "sell": 34},
+	{"id": "fleischbaellchen", "name": "Pilz-Fleischbällchen", "icon": "70_meatball_dish", "need": {"f:fleisch": 1, "f:pilz": 2}, "sell": 75},
+	{"id": "wildbraten", "name": "Wildbraten mit Kürbis", "icon": "86_roastedchicken_dish", "need": {"f:fleisch": 3, "kuerbis": 1}, "sell": 150},
 	{"id": "pilzsuppe", "name": "Pilzragout", "icon": "95_steak", "need": {"f:pilz": 3}, "sell": 60},
 	{"id": "lachs", "name": "Forellenteller", "icon": "89_salmon_dish", "need": {"f:forelle": 1}, "sell": 50},
 	{"id": "sushi", "name": "Sushi vom Goldfisch", "icon": "98_sushi_dish", "need": {"f:goldfisch": 1}, "sell": 160},
@@ -2450,6 +2454,10 @@ func guide_list(cat: int) -> Array:
 			"Höhleneingänge: Höhle, Goblin-Höhle, Spinnenhöhle und ganz selten legendäre Höhlen.",
 			"Taste P in der Wildnis: bauen wie in Minecraft (Böden, Wände, Tür, Fenster, Fackel,",
 			"Zaun, Truhe, Bett, Dach). Linksklick setzen, Rechtsklick abbauen.",
+			"Weit draußen (ab ca. 70 Feldern) liegen seltene Gebiete: Schneefeld mit Eiskristallen",
+			"und Schneemännern, Herbstwald mit Laubhaufen und Wildkürbissen, ganz weit draußen der",
+			"Pilzwald mit Riesenpilzen, die nachts leuchten. Am Lagerfeuer kannst du Fleisch braten.",
+			"Türen im Haus öffnest und schließt du mit E - geschlossen kommt kein Monster durch.",
 			"Lagerplätze: %d · verbunden: %d · weiteste Strecke: %d Felder" % [wildnis.fires.size(), wildnis.portal_list().size(), wildnis.far_tiles]]})
 		out.append({"t": "Vollmond", "icon": "", "lines": [
 			"Alle 7 Tage ist Vollmond. Ab dem Abend öffnet sich",
@@ -4377,6 +4385,7 @@ var BUFF_OF := {
 	"kaesekuchen": ["xp", 240], "kaesebrot": ["guard", 240], "karamelltorte": ["lucky", 180], "zitronentorte": ["speed", 180],
 	"regenbogentorte": ["lucky", 360], "karottentorte": ["xp", 160], "erdbeersahne": ["regen", 180], "zimtschnecke": ["power", 180],
 	"vanillepudding": ["regen", 150], "schokoerdbeeren": ["speed", 150], "butterkekse": ["xp", 120],
+	"wildsteak": ["power", 240], "speck": ["regen", 120], "fleischbaellchen": ["guard", 200], "wildbraten": ["power", 360],
 	"chips": ["speed", 60], "pommes": ["speed", 120], "dumplings": ["guard", 120], "sandwich": ["power", 120],
 	"burrito": ["power", 150], "pizza": ["guard", 180], "suppe": ["regen", 120], "brot": ["guard", 150],
 	"curry": ["power", 200], "kuchen": ["xp", 150], "donut": ["speed", 90], "kekse": ["xp", 90],
@@ -6446,8 +6455,8 @@ var _spr_tex: Dictionary = {}
 ## Winter: verschneite, animierte Fichten (Pixel Art Spruce Tree Pack - Snow Edition)
 func _draw_spruce(d: Dictionary, p: Vector2) -> void:
 	var v: int = d["v"]
-	var ty: int = (v * 5 + int(p.x / 16.0) * 3) % 6
-	var cl: int = (v + int(p.y / 16.0)) % 2
+	var ty: int = posmod(v * 5 + int(p.x / 16.0) * 3, 6)
+	var cl: int = posmod(v + int(p.y / 16.0), 2)
 	var heavy: int = 0 if bool(d.get("snow", true)) else 1
 	var key := ty * 4 + cl * 2 + heavy
 	if not _spr_tex.has(key):
@@ -7618,6 +7627,7 @@ func _waystone_menu() -> void:
 
 
 ## Höhle aus der Wildnis betreten (normal, Goblin, Spinnen, legendär)
+var _demo_bio: Array = []
 var cave_from_wild := false
 var cave_ret := Vector2.ZERO
 func enter_wild_cave(kind: String, sd: int, dist: int, ret: Vector2) -> void:
@@ -9638,6 +9648,63 @@ func _demo_step() -> void:
 			print("BACK ", area, " ", cave_from_wild)
 		elif f == 220:
 			_demo_shot("wm6_back")
+			get_tree().quit()
+		return
+	if OS.get_environment("DEMO_WBIO") != "":
+		if f == 2:
+			_place_wild_spots()
+			day_time = DAY_LENGTH * 0.4
+			wildnis.enter()
+			var kinds := [wildnis.SN, wildnis.AU, wildnis.MU]
+			_demo_bio = []
+			for kk in kinds:
+				var tt: Vector2i = wildnis.find_kind(kk)
+				print("BIO ", kk, " at ", tt, " dist ", Vector2(tt).length())
+				_demo_bio.append(tt)
+		var step := int((f - 4) / 40)
+		var sub := (f - 4) % 40
+		if f >= 4 and step < 6:
+			var tt2: Vector2i = _demo_bio[step % 3]
+			if sub == 0:
+				if step >= 3:
+					day_time = DAY_LENGTH * 0.9
+				player = wildnis.ORIGIN + Vector2(tt2.x * 16 + 8, tt2.y * 16 + 8)
+				wildnis.mobs.clear()
+				cam.position = player
+				cam.reset_smoothing()
+			elif sub == 30:
+				_demo_shot("bio_%d" % step)
+				if step == 2:
+					print("BIOSAY ", wildnis.found_bio.keys())
+					var got := 0
+					for ob in wildnis._objs_near(player, 1):
+						if ob["k"] in ["gmush", "glowcap", "laub", "icec", "snowman", "kuerbis"] and got < 3:
+							var k0: String = ob["k"]
+							selected = 2
+							wildnis._bio_interact(ob, k0, ob["p"], "axe")
+							got += 1
+					print("BIOINT ", got)
+		if f == 250:
+			forage["fleisch"] = 6
+			wildnis.dlg_action({"wild": "cook"})
+		if f == 262:
+			_demo_shot("bio_cook")
+			print("RECIPES meat ", RECIPES.filter(func(r): return str(r["id"]) == "wildsteak").size())
+			menu_open = false
+			# Tür testen
+			wood = 100
+			wildnis.build_sel = 4
+			var dt: Vector2i = wildnis.tile_of(player) + Vector2i(1, 0)
+			wildnis.place(dt)
+			var bb: Dictionary = wildnis.blocks.get("%d,%d" % [dt.x, dt.y], {})
+			bb["c"] = true
+			print("DOOR closed blocked ", wildnis.blocked(wildnis.ORIGIN + Vector2(dt.x * 16 + 8, dt.y * 16 + 8)))
+			bb["c"] = false
+			print("DOOR open blocked ", wildnis.blocked(wildnis.ORIGIN + Vector2(dt.x * 16 + 8, dt.y * 16 + 8)))
+			var js := JSON.stringify(wildnis.save())
+			wildnis.load_from(JSON.parse_string(js))
+			print("BIOSAVE ", wildnis.found_bio.size())
+		if f == 270:
 			get_tree().quit()
 		return
 	if OS.get_environment("DEMO_WBUILD") != "":
@@ -14423,6 +14490,7 @@ func _draw_wild() -> void:
 		else:
 			wildnis.draw_ent(kk, e[2])
 	wildnis.draw_roofs(view)
+	wildnis.draw_overlay(view)
 	wildnis.draw_ghost()
 	_draw_parts()
 	wildnis.draw_pops()

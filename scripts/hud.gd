@@ -4049,7 +4049,7 @@ func _draw_vault() -> void:
 
 func _draw_cooking() -> void:
 	var r := Rect2(100, 44, 440, 272)
-	_page(r, "Herd - Kochen")
+	_page(r, "Lagerfeuer - Kochen" if game.area == "wild" else "Herd - Kochen")
 	var recipes: Array = game.RECIPES
 	var names := {}
 	for key in game.CROP_KEYS:
