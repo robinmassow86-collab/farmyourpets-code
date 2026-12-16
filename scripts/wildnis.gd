@@ -48,6 +48,9 @@ var regen_t := 0.0
 var calm_t := 0.0             # Sekunden seit dem letzten Treffer (dann heilt man langsam)
 var nests_done := {}          # "rx,ry" -> true (Boss besiegt)
 var pops: Array = []          # Schadenszahlen
+var rmobs := {}               # Koop: Monster der Mitspieler, Peer -> Array
+var rmobs_t := {}             # Peer -> Sekunden seit dem letzten Paket
+var _mob_n := 0
 
 ## Bauen wie in Minecraft (Taste P in der Wildnis): Böden, Wände, Tür, Fenster, Fackel, Zaun, Truhe, Bett, Dach
 ## [id, Name, Holz, Stein, Ebene ("f" Boden, "o" Objekt, "r" Dach), fest?]
@@ -520,6 +523,7 @@ func enter() -> void:
 func update(delta: float) -> void:
 	flash = maxf(0.0, flash - delta * 2.0)
 	_update_mobs(delta)
+	tick_remote(delta)
 	var t := tile_of(g.player)
 	far_tiles = maxi(far_tiles, int(Vector2(t).length()))
 	var kb := kind_at(t.x, t.y)
@@ -1047,6 +1051,10 @@ func collect(view: Rect2, ents: Array) -> void:
 	for m in mobs:
 		if grown.has_point(m["p"]):
 			ents.append([(m["p"] as Vector2).y, 94, m])
+	for rl in rmobs.values():
+		for rm in rl:
+			if grown.has_point(rm["p"]):
+				ents.append([(rm["p"] as Vector2).y, 94, rm])
 	if grown.has_point(gate_pos()):
 		ents.append([gate_pos().y, 92, {}])
 	var bt0 := tile_of(grown.position)
@@ -1388,6 +1396,10 @@ func _update_mobs(delta: float) -> void:
 			for m in mobs:
 				if str(m.get("nest", "")) == poi["key"]:
 					has = true
+			for rl in rmobs.values():
+				for rm in rl:
+					if bool(rm["boss"]) and (rm["p"] as Vector2).distance_to(poi["p"]) < 220.0:
+						has = true
 			if not has:
 				_spawn_boss(poi)
 	# Nachschub
@@ -1399,6 +1411,10 @@ func _update_mobs(delta: float) -> void:
 		for m in mobs:
 			if (m["p"] as Vector2).distance_to(g.player) < 420.0:
 				near += 1
+		for rl in rmobs.values():
+			for rm in rl:
+				if (rm["p"] as Vector2).distance_to(g.player) < 420.0:
+					near += 1
 		if near < cap:
 			_spawn_one()
 	var keep: Array = []
@@ -1408,7 +1424,7 @@ func _update_mobs(delta: float) -> void:
 			if float(m["dt"]) < 0.6:
 				keep.append(m)
 			continue
-		if (m["p"] as Vector2).distance_to(g.player) > 700.0 and not m.has("nest"):
+		if (m["p"] as Vector2).distance_to(g.player) > 700.0 and not m.has("nest") and not Coop.wild_player_near(m["p"], 500.0):
 			continue
 		_mob_ai(m, delta)
 		keep.append(m)
@@ -1453,6 +1469,8 @@ func _add_mob(kind: String, p: Vector2, boss: bool, nest_key: String = "", bname
 	if nest_key != "":
 		m["nest"] = nest_key
 		m["home"] = p
+	_mob_n += 1
+	m["id"] = "%d:%d" % [Coop.my_id(), _mob_n]
 	mobs.append(m)
 	return m
 
@@ -1469,7 +1487,13 @@ func _mob_ai(m: Dictionary, delta: float) -> void:
 	m["hurt"] = maxf(0.0, float(m["hurt"]) - delta)
 	m["atk"] = maxf(0.0, float(m["atk"]) - delta)
 	var p: Vector2 = m["p"]
-	var to_pl: Vector2 = g.player - p
+	var victim := 0
+	var vpos: Vector2 = g.player
+	for rp in Coop.wild_players():
+		if (rp[1] as Vector2).distance_to(p) < vpos.distance_to(p):
+			vpos = rp[1]
+			victim = int(rp[0])
+	var to_pl: Vector2 = vpos - p
 	var d := to_pl.length()
 	var target: Vector2 = m["to"]
 	var spd: float = m["speed"]
@@ -1482,17 +1506,20 @@ func _mob_ai(m: Dictionary, delta: float) -> void:
 			m["st"] = "wander"
 	else:
 		var aggro := (170.0 if is_night() else 120.0) * (1.6 if bool(m["boss"]) else 1.0)
-		if m.has("home") and (m["home"] as Vector2).distance_to(g.player) > 260.0:
+		if m.has("home") and (m["home"] as Vector2).distance_to(vpos) > 260.0:
 			aggro = 0.0
 		if d < aggro or float(m["hurt"]) > 0.0:
 			m["st"] = "chase"
-			target = g.player
+			target = vpos
 			if d < (24.0 if bool(m["boss"]) else 16.0):
 				target = p
 				if float(m["atk"]) <= 0.0 and g.area == "wild":
 					m["atk"] = 1.2 if not bool(m["boss"]) else 1.6
-					g.hurt_player(int(m["dmg"]), p)
-					calm_t = 0.0
+					if victim != 0:
+						Coop.hurt_peer(victim, int(m["dmg"]), p)
+					else:
+						g.hurt_player(int(m["dmg"]), p)
+						calm_t = 0.0
 					if bool(m["boss"]):
 						g._ring(p, Color(1.0, 0.4, 0.3), 0.5, 4.0, 40.0)
 						g.shake_t = maxf(g.shake_t, 0.2)
@@ -1526,7 +1553,10 @@ func _mob_target() -> Dictionary:
 	var ap := _aim_point()
 	var best: Dictionary = {}
 	var bd := 26.0
-	for m in mobs:
+	var all: Array = mobs.duplicate()
+	for rl in rmobs.values():
+		all.append_array(rl)
+	for m in all:
 		if m["st"] == "dead":
 			continue
 		var dd: float = minf((m["p"] as Vector2).distance_to(ap), (m["p"] as Vector2).distance_to(g.player) + 4.0)
@@ -1546,23 +1576,117 @@ func attack(m: Dictionary) -> void:
 	g.act_t = 0.0
 	g._play("chop", -4.0, 1.5)
 	var dmg: float = g.weapon_dmg(g.weapon)
+	if m.has("owner"):
+		# Monster eines Mitspielers: Treffer an ihn melden, hier nur die Wirkung zeigen
+		g.get_tree().create_timer(0.12).timeout.connect(func() -> void:
+			Coop.hit_remote(int(m["owner"]), str(m["id"]), dmg, g.player)
+			m["hurt"] = 2.5
+			pops.append({"p": (m["p"] as Vector2) + Vector2(0, -24), "text": str(int(roundf(dmg))), "t": 0.0, "col": Color(1, 0.9, 0.6)})
+			g._burst((m["p"] as Vector2) + Vector2(0, -8), "dust"))
+		return
 	g.get_tree().create_timer(0.12).timeout.connect(func() -> void: _hit_mob(m, dmg))
 
 
-func _hit_mob(m: Dictionary, dmg: float) -> void:
+func _hit_mob(m: Dictionary, dmg: float, by_peer: int = 0, from: Vector2 = Vector2.INF) -> void:
 	if m["st"] == "dead" or g.area != "wild":
 		return
 	var p: Vector2 = m["p"]
 	m["hp"] = float(m["hp"]) - dmg
 	m["hurt"] = 2.5
-	var kb: Vector2 = (p - g.player).normalized() * (3.0 if bool(m["boss"]) else 10.0)
+	var src: Vector2 = g.player if from == Vector2.INF else from
+	var kb: Vector2 = (p - src).normalized() * (3.0 if bool(m["boss"]) else 10.0)
 	if not blocked(p + kb):
 		m["p"] = p + kb
 	pops.append({"p": p + Vector2(0, -24), "text": str(int(roundf(dmg))), "t": 0.0, "col": Color(1, 0.9, 0.6)})
 	g._burst(p + Vector2(0, -8), "dust")
 	g.vfx.add("gp_phys", p + Vector2(0, -10), Color(1, 1, 1, 1), 0.4)
 	if float(m["hp"]) <= 0.0:
-		_kill(m)
+		if by_peer != 0:
+			m["st"] = "dead"
+			g._burst(p + Vector2(0, -8), "sparkle")
+			if bool(m["boss"]) and m.has("nest"):
+				nests_done[str(m["nest"])] = true
+			Coop.send_reward(by_peer, [str(m["kind"]), bool(m["boss"]), bool(m["elite"]), bool(m["peace"]), p.x, p.y, float(m["maxhp"]), str(m["name"]), str(m.get("nest", ""))])
+		else:
+			_kill(m)
+
+
+## Koop: ein Mitspieler meldet, dass ich sein Monster besiegt habe -> Belohnung für mich
+func coop_reward(r: Array) -> void:
+	var m := {"kind": str(r[0]), "boss": bool(r[1]), "elite": bool(r[2]), "peace": bool(r[3]), "p": Vector2(float(r[4]), float(r[5])),
+		"maxhp": float(r[6]), "name": str(r[7]), "st": "dead"}
+	if str(r[8]) != "":
+		m["nest"] = str(r[8])
+	_kill(m)
+
+
+## Koop: Treffer von einem Mitspieler auf eines meiner Monster
+func coop_hit(id: String, dmg: float, by_peer: int, from: Vector2) -> void:
+	for m in mobs:
+		if str(m.get("id", "")) == id:
+			_hit_mob(m, dmg, by_peer, from)
+			return
+
+
+## Koop: meine Monster kurz beschreiben (für die Mitspieler)
+func mob_packet() -> Array:
+	var out: Array = []
+	for m in mobs:
+		var fl := (1 if bool(m["boss"]) else 0) | (2 if bool(m["elite"]) else 0) | (4 if bool(m["peace"]) else 0) | (8 if bool(m["moving"]) else 0) \
+			| (16 if bool(m["flip"]) else 0) | (32 if m["st"] == "dead" else 0)
+		out.append([str(m["id"]), str(m["kind"]), snappedf((m["p"] as Vector2).x, 0.1), snappedf((m["p"] as Vector2).y, 0.1),
+			snappedf(float(m["hp"]), 0.1), float(m["maxhp"]), fl, str(m["name"]) if bool(m["boss"]) else "", snappedf(float(m["hurt"]), 0.1)])
+		if out.size() >= 24:
+			break
+	return out
+
+
+func coop_mobs(peer: int, pk: Array) -> void:
+	var old := {}
+	for om in rmobs.get(peer, []):
+		old[str(om["id"])] = om
+	var lst: Array = []
+	for e in pk:
+		var ea: Array = e
+		var fl := int(ea[6])
+		var id := str(ea[0])
+		var m: Dictionary = old.get(id, {"ph": randf() * 10.0, "dt": 0.0})
+		var np := Vector2(float(ea[2]), float(ea[3]))
+		m["p"] = (m["p"] as Vector2).lerp(np, 0.5) if m.has("p") and (m["p"] as Vector2).distance_to(np) < 40.0 else np
+		m["tp"] = np
+		m["id"] = id
+		m["owner"] = peer
+		m["kind"] = str(ea[1])
+		m["hp"] = float(ea[4])
+		m["maxhp"] = float(ea[5])
+		m["boss"] = fl & 1 != 0
+		m["elite"] = fl & 2 != 0
+		m["peace"] = fl & 4 != 0
+		m["moving"] = fl & 8 != 0
+		m["flip"] = fl & 16 != 0
+		m["st"] = "dead" if fl & 32 != 0 else "remote"
+		m["name"] = str(ea[7]) if str(ea[7]) != "" else str(g.dungeon.KINDS.get(str(ea[1]), {}).get("name", ""))
+		m["hurt"] = maxf(float(m.get("hurt", 0.0)), float(ea[8]))
+		lst.append(m)
+	rmobs[peer] = lst
+	rmobs_t[peer] = 0.0
+
+
+## Koop: fremde Monster weich weiterbewegen (zwischen den Paketen)
+func tick_remote(delta: float) -> void:
+	for pid in rmobs.keys():
+		rmobs_t[pid] = float(rmobs_t.get(pid, 0.0)) + delta
+		if not Coop.players.has(pid) or float(rmobs_t[pid]) > 1.0:
+			rmobs.erase(pid)
+			rmobs_t.erase(pid)
+			continue
+		for m in rmobs[pid]:
+			m["ph"] = float(m["ph"]) + delta
+			m["hurt"] = maxf(0.0, float(m["hurt"]) - delta)
+			if m.has("tp"):
+				m["p"] = (m["p"] as Vector2).lerp(m["tp"], minf(1.0, delta * 12.0))
+			if m["st"] == "dead":
+				m["dt"] = minf(0.59, float(m["dt"]) + delta)
 
 
 func _kill(m: Dictionary) -> void:

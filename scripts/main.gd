@@ -2551,6 +2551,11 @@ func guide_list(cat: int) -> Array:
 			{"t": "Jahreszeiten", "icon": "", "lines": ["Jede Jahreszeit dauert %d Tage." % SEASON_DAYS, "Im Winter wächst fast nichts."]},
 			{"t": "Essen", "icon": "", "lines": ["Gerichte am Herd kochen.", "F oder Controller B isst: 90 s schneller."]},
 			{"t": "Steuerung", "icon": "", "lines": ["WASD/Pfeile laufen, Shift rennt, E/Klick Aktion.", "Controller: Stick, A Aktion, B essen, LB/RB wechseln."]},
+			{"t": "Online-Koop", "icon": "", "lines": ["Esc > Online-Koop: Hof öffnen oder einem Hof beitreten (bis zu 4 Spieler).",
+				"Im selben WLAN erscheint der Hof von selbst, sonst die Adresse eingeben.",
+				"Jeder behält sein Geld, Inventar und seine Figur. Felder, Bäume, Bauten und Uhrzeit sind gemeinsam.",
+				"In der Wildnis kämpft ihr gegen dieselben Monster. Wer trifft, bekommt die Beute.",
+				"Nur der Gastgeber beendet mit Schlafen den Tag für alle."]},
 		]
 	return out
 
@@ -9077,14 +9082,32 @@ func _demo_step() -> void:
 					print("HOST removes ", decor[n]["k"], " ", decor[n]["p"])
 					_remove_decor(n)
 					break
+		elif f == 380 and OS.get_environment("COOP_WILD") != "":
+			_place_wild_spots()
+			wildnis.enter()
+			player = wildnis.ORIGIN + Vector2(5 * 16, 12 * 16)
+			wildnis.mobs.clear()
+			wildnis._add_mob("wolf", player + Vector2(60, 0), false)
+			wildnis._add_mob("deer", player + Vector2(-60, 20), false)
+			hp_max = 200
+			hp = 200
+			print("HOST in wild, mobs ", wildnis.mobs.size())
+		elif f == 760 and OS.get_environment("COOP_WILD") != "":
+			var hp0 := []
+			for mm in wildnis.mobs:
+				hp0.append([mm["kind"], snappedf(float(mm["hp"]), 0.1), mm["st"]])
+			print("HOST wild mobs after guest hits ", hp0, " my hp ", hp)
+			_demo_shot("co_hwild")
 		elif f == 520:
 			print("HOST players ", Coop.players.size(), " ", Coop.roster(), " tile5145 ", tiles[5145], " ", crop_type[5145])
 			_demo_shot("co_host")
-		elif f == 560:
+		elif f == 560 and OS.get_environment("COOP_WILD") == "":
 			menu_open = true
 			menu_page = "coop"
-		elif f == 575:
+		elif f == 575 and OS.get_environment("COOP_WILD") == "":
 			_demo_shot("co_menu")
+			get_tree().quit()
+		elif f == 800:
 			get_tree().quit()
 		return
 	if OS.get_environment("DEMO_COOPGUEST") != "":
@@ -9111,7 +9134,30 @@ func _demo_step() -> void:
 					ok += 1
 			print("GUEST sees planted karotte: ", ok, " decor ", decor.size(), " players ", Coop.players.size(), " tile5145 ", tiles[5145], " ", crop_type[5145])
 			_demo_shot("co_guest")
-		elif f == 600:
+		elif f == 420 and OS.get_environment("COOP_WILD") != "":
+			_place_wild_spots()
+			wildnis.enter()
+			player = wildnis.ORIGIN + Vector2(5 * 16 + 30, 12 * 16)
+			hp_max = 200
+			hp = 200
+		elif f > 470 and f < 640 and f % 15 == 0 and OS.get_environment("COOP_WILD") != "":
+			var rc := 0
+			for rl in wildnis.rmobs.values():
+				rc += (rl as Array).size()
+			var tg: Dictionary = {}
+			for rl in wildnis.rmobs.values():
+				for rm in rl:
+					if str(rm["kind"]) == "wolf" and rm["st"] != "dead":
+						tg = rm
+			if not tg.is_empty():
+				Coop.hit_remote(int(tg["owner"]), str(tg["id"]), 3.0, player)
+			if f == 480 or f == 630:
+				print("GUEST remote mobs ", rc, " wolf hp ", tg.get("hp", -1), " meat ", forage.get("fleisch", 0), " coins ", coins)
+		elif f == 650 and OS.get_environment("COOP_WILD") != "":
+			_demo_shot("co_gwild")
+		elif f == 700 and OS.get_environment("COOP_WILD") != "":
+			Coop.leave()
+		elif f == 600 and OS.get_environment("COOP_WILD") == "":
 			Coop.leave()
 		return
 	if OS.get_environment("DEMO_FUZZ") != "":
@@ -16366,7 +16412,7 @@ func coop_state() -> Array:
 		f = mini(int(act_t * float(ANIM_FPS[anim])), frames - 1)
 	else:
 		f = int(player_anim_t * float(ANIM_FPS.get(anim, 8))) % frames
-	return [snappedf(player.x, 0.1), snappedf(player.y, 0.1), area, indoor, anim, f, face_left, hair, look, coop_player_name()]
+	return [snappedf(player.x, 0.1), snappedf(player.y, 0.1), area, indoor, anim, f, face_left, hair, look, coop_player_name(), snappedf(jump_z(), 0.1)]
 
 
 ## Uhrzeit und Tag kommen beim Gast vom Gastgeber
@@ -16433,10 +16479,12 @@ func _coop_save_personal(data: Dictionary) -> void:
 func coop_enter_guest() -> void:
 	menu_open = false
 	skip_title = true
-	get_tree().reload_current_scene()
+	set_process(false)
+	get_tree().call_deferred("reload_current_scene")
 
 
 func coop_back_home() -> void:
 	cur_slot = Coop.own_slot
 	skip_title = true
-	get_tree().reload_current_scene()
+	set_process(false)
+	get_tree().call_deferred("reload_current_scene")

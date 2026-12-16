@@ -30,6 +30,7 @@ var _farm_t := 0.0
 var _grow_t := 0.0
 var _clock_t := 0.0
 var _wild_t := 0.0
+var _mob_t := 0.0
 var _snap_tiles := {}
 var _snap_decor := {}
 var _snap_blocks := {}
@@ -315,6 +316,10 @@ func _process(delta: float) -> void:
 	if _farm_t > 0.25:
 		_farm_t = 0.0
 		_diff_farm(m)
+	_mob_t += delta
+	if _mob_t > 0.12 and m.area == "wild" and not m.dun:
+		_mob_t = 0.0
+		_mobs.rpc(m.wildnis.mob_packet())
 	_wild_t += delta
 	if _wild_t > 0.5:
 		_wild_t = 0.0
@@ -559,11 +564,12 @@ func draw_ghosts(cv: Node2D, m: Node) -> void:
 		var f: int = clampi(int(st[5]), 0, int(m.ANIM_FRAMES[anim]) - 1)
 		var fl: bool = bool(st[6])
 		var tex := _ghost_tex(m, str(st[7]), anim, st[8] if typeof(st[8]) == TYPE_ARRAY else [])
+		var jz := float(st[10]) if st.size() > 10 else 0.0
 		cv.draw_set_transform(p, 0.0, Vector2(1.0, 0.4))
 		cv.draw_circle(Vector2.ZERO, 6.0, Color(0, 0, 0, 0.25))
 		var hd: float = m.PLAYER_HD
 		var src := Rect2(f * m.PLAYER_FRAME.x * hd, 0, m.PLAYER_FRAME.x * hd, m.PLAYER_FRAME.y * hd)
-		cv.draw_set_transform(p.round(), 0.0, Vector2((-1.0 if fl else 1.0) * m.PLAYER_SCALE, m.PLAYER_SCALE))
+		cv.draw_set_transform((p - Vector2(0, jz)).round(), 0.0, Vector2((-1.0 if fl else 1.0) * m.PLAYER_SCALE, m.PLAYER_SCALE))
 		cv.draw_texture_rect_region(tex, Rect2(-m.PLAYER_ANCHOR, m.PLAYER_FRAME), src)
 		cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		# Namensschild
@@ -589,3 +595,77 @@ func roster() -> Array:
 			where = {"farm": "auf dem Hof", "town": "in Sonnental", "wild": "in der Wildnis", "stall": "im Stall", "glass": "im Gewächshaus", "dungeon": "in einer Höhle"}.get(str(st[2]), "")
 		out.append({"name": str(players[id]["name"]) + (" (Gastgeber)" if id == 1 else ""), "where": where})
 	return out
+
+
+
+# ---------------------------------------------------------------- Gemeinsame Monster in der Wildnis
+## Jeder steuert die Monster in seiner Nähe; die anderen sehen sie, können sie treffen und werden von ihnen angegriffen.
+
+func my_id() -> int:
+	if multiplayer.multiplayer_peer == null or not active():
+		return 0
+	return multiplayer.get_unique_id()
+
+
+## [Peer, Position] aller Mitspieler, die gerade in der Wildnis sind
+func wild_players() -> Array:
+	var out: Array = []
+	if not active():
+		return out
+	for id in players.keys():
+		var st: Array = players[id]["st"]
+		if st.size() > 3 and str(st[2]) == "wild" and float(players[id]["t"]) < 3.0:
+			out.append([id, Vector2(float(st[0]), float(st[1]))])
+	return out
+
+
+func wild_player_near(p: Vector2, rad: float) -> bool:
+	for rp in wild_players():
+		if (rp[1] as Vector2).distance_to(p) < rad:
+			return true
+	return false
+
+
+@rpc("any_peer", "unreliable_ordered")
+func _mobs(pk: Array) -> void:
+	var m := g()
+	if m == null or not _snapped:
+		return
+	m.wildnis.coop_mobs(multiplayer.get_remote_sender_id(), pk)
+
+
+func hit_remote(owner: int, id: String, dmg: float, from: Vector2) -> void:
+	if active():
+		_hit.rpc_id(owner, id, dmg, from)
+
+
+@rpc("any_peer", "reliable")
+func _hit(id: String, dmg: float, from: Vector2) -> void:
+	var m := g()
+	if m != null and m.area == "wild":
+		m.wildnis.coop_hit(id, dmg, multiplayer.get_remote_sender_id(), from)
+
+
+func send_reward(peer: int, r: Array) -> void:
+	if active():
+		_reward.rpc_id(peer, r)
+
+
+@rpc("any_peer", "reliable")
+func _reward(r: Array) -> void:
+	var m := g()
+	if m != null:
+		m.wildnis.coop_reward(r)
+
+
+func hurt_peer(peer: int, dmg: int, from: Vector2) -> void:
+	if active():
+		_hurt.rpc_id(peer, dmg, from)
+
+
+@rpc("any_peer", "reliable")
+func _hurt(dmg: int, from: Vector2) -> void:
+	var m := g()
+	if m != null and m.area == "wild" and not m.dun:
+		m.hurt_player(dmg, from)
+		m.wildnis.calm_t = 0.0

@@ -832,6 +832,7 @@ func _draw() -> void:
 	_draw_banner()
 	_draw_ach_toast()
 	_draw_area_banner()
+	_draw_coop_hud()
 	_draw_crop_card()
 
 	if not game.dlg.is_empty():
@@ -5918,3 +5919,42 @@ func _draw_coop() -> void:
 		_grad_rr(sr, 5.0, Color(1.0, 0.8, 0.4, 0.12), Color(1.0, 0.8, 0.4, 0.05))
 		_text(Vector2(sr.position.x, sr.position.y + 12.5), str(C.status), S_XS + 1, UI_GOLD, HORIZONTAL_ALIGNMENT_CENTER, sr.size.x)
 	_hint_row(r.position.x + r.size.x * 0.5, r.end.y - 11.0, [["Maus", "klicken"], ["H", "Hof öffnen"], ["Enter", "bestätigen"], ["Esc", "zurück"]])
+
+
+
+## Koop-Anzeige: kleine Plakette oben und Pfeile am Rand zu Mitspielern außerhalb des Bildes
+func _draw_coop_hud() -> void:
+	if not Coop.active() or game.menu_open or game.title_open:
+		return
+	var n: int = Coop.players.size() + 1
+	var lab := "Koop · %d Spieler" % n
+	var w := _tw(lab, S_XS) + 22.0
+	var r := Rect2((VW - w) * 0.5, 4.0, w, 12.0)
+	_grad_rr(r, 6.0, Color(0.08, 0.05, 0.13, 0.8), Color(0.05, 0.03, 0.08, 0.8))
+	_rim_rr(r, 6.0, Color(1.0, 0.8, 0.45, 0.45))
+	draw_circle(Vector2(r.position.x + 8, r.position.y + 6), 2.6, C_GOOD)
+	_text(Vector2(r.position.x + 14, r.position.y + 9.5), lab, S_XS, C_TXT)
+	var ct: Transform2D = game.get_viewport().get_canvas_transform()
+	var scr := Rect2(18, 26, VW - 36, VH - 70)
+	for id in Coop.players.keys():
+		var st: Array = Coop.players[id]["st"]
+		if st.size() < 10 or str(st[2]) != str(game.area) or bool(st[3]) != bool(game.indoor) or game.dun:
+			continue
+		var sp: Vector2 = ct * Vector2(float(st[0]), float(st[1]))
+		if scr.has_point(sp):
+			continue
+		var c := scr.get_center()
+		var dv := (sp - c).normalized()
+		var hw := scr.size * 0.5
+		var t := minf(hw.x / maxf(absf(dv.x), 0.001), hw.y / maxf(absf(dv.y), 0.001))
+		var ap := c + dv * t
+		draw_colored_polygon(PackedVector2Array([ap + dv * 7.0, ap + dv.orthogonal() * 5.0 - dv * 3.0, ap - dv.orthogonal() * 5.0 - dv * 3.0]), UI_GOLD)
+		var nm := str(Coop.players[id]["name"])
+		var dist := int(Vector2(float(st[0]), float(st[1])).distance_to(game.player) / 16.0)
+		var lb := "%s  %d m" % [nm, dist]
+		var lw := _tw(lb, S_XS) + 8.0
+		var lp := (ap - dv * 16.0) - Vector2(lw * 0.5, 0)
+		lp.x = clampf(lp.x, 4.0, VW - lw - 4.0)
+		var lr := Rect2(lp.x, lp.y - 6.0, lw, 11.0)
+		_grad_rr(lr, 5.0, Color(0.08, 0.05, 0.13, 0.8), Color(0.05, 0.03, 0.08, 0.8))
+		_text(Vector2(lr.position.x, lr.position.y + 8.5), lb, S_XS, UI_GOLD, HORIZONTAL_ALIGNMENT_CENTER, lw)
