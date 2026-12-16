@@ -9675,6 +9675,32 @@ func _demo_step() -> void:
 			_demo_shot("wm6_back")
 			get_tree().quit()
 		return
+	if OS.get_environment("DEMO_CROPCARD") != "":
+		if f == 2:
+			var tx0 := int(player.x / 16.0)
+			var ty0 := int(player.y / 16.0) + 2
+			for k in 4:
+				var ii := (ty0) * W + tx0 + k - 1
+				tiles[ii] = S_PLANTED
+				crop_type[ii] = CROP_KEYS[k]
+				growth[ii] = float(CROPS[CROP_KEYS[k]]["grow"]) * 0.2 * float(k + 1)
+				watered[ii] = k % 2 == 0
+				if not worked.has(ii):
+					worked.append(ii)
+			print("CROPCARD tile ", tx0, ",", ty0)
+		elif f == 20:
+			var wpos := Vector2(int(player.x / 16.0) * 16 + 8, (int(player.y / 16.0) + 2) * 16 + 8)
+			var sp2: Vector2 = get_viewport().get_canvas_transform() * wpos
+			get_viewport().warp_mouse(sp2)
+		elif f == 40:
+			_demo_shot("cc1")
+			var wpos2 := Vector2((int(player.x / 16.0) + 1) * 16 + 8, (int(player.y / 16.0) + 2) * 16 + 8)
+			get_viewport().warp_mouse(get_viewport().get_canvas_transform() * wpos2)
+		elif f == 60:
+			_demo_shot("cc2")
+		elif f == 70:
+			get_tree().quit()
+		return
 	if OS.get_environment("DEMO_WMAP") != "":
 		if f == 2:
 			_place_wild_spots()

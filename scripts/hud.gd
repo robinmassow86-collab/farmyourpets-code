@@ -810,6 +810,7 @@ func _draw() -> void:
 	_draw_banner()
 	_draw_ach_toast()
 	_draw_area_banner()
+	_draw_crop_card()
 
 	if not game.dlg.is_empty():
 		_draw_dialog()
@@ -5033,3 +5034,70 @@ func _draw_area_banner() -> void:
 	_text(Vector2(0, y + 1.0), title, S_LG + 6, Color(0, 0, 0, 0.6 * a), HORIZONTAL_ALIGNMENT_CENTER, VW)
 	_text(Vector2(0, y), title, S_LG + 6, Color(1.0, 0.95, 0.82, a), HORIZONTAL_ALIGNMENT_CENTER, VW)
 	_text(Vector2(0, y + 11.0), sub, S_XS, gold, HORIZONTAL_ALIGNMENT_CENTER, VW)
+
+
+
+# ---------------------------------------------------------------- Feld-Info
+
+var _cc_a := 0.0
+var _cc_i := -1
+var _cc_hov := -1
+var _cc_wait := 0.0
+
+
+## Kleine Karte über dem Beet unter dem Mauszeiger: Name, Wachstum, ob gegossen
+func _draw_crop_card() -> void:
+	var show := false
+	var i := -1
+	if game.area == "farm" and not game.indoor and not game.menu_open and game.dlg.is_empty() and not game.title_open and not game.build_open:
+		var mw: Vector2 = game.get_global_mouse_position()
+		var tx := floori(mw.x / 16.0)
+		var ty := floori(mw.y / 16.0)
+		if tx >= 0 and ty >= 0 and tx < game.W and ty < game.H:
+			i = ty * game.W + tx
+			var st: int = game.tiles[i]
+			show = (st == game.S_PLANTED or st == game.S_GROWN) and str(game.crop_type[i]) != ""
+	if show and i != _cc_hov:
+		_cc_hov = i
+		_cc_wait = 0.0
+	if not show:
+		_cc_hov = -1
+	_cc_wait += _dt
+	if show and (_cc_wait > 0.35 or _cc_a > 0.5):
+		_cc_i = i
+	else:
+		show = false
+	_cc_a = move_toward(_cc_a, 1.0 if show else 0.0, _dt * 8.0)
+	if _cc_a <= 0.0 or _cc_i < 0:
+		return
+	i = _cc_i
+	var key: String = str(game.crop_type[i])
+	if not game.CROPS.has(key):
+		return
+	var info: Dictionary = game.CROPS[key]
+	var grown: bool = game.tiles[i] == game.S_GROWN
+	var prog := 1.0 if grown else clampf(float(game.growth[i]) / float(info["grow"]), 0.0, 1.0)
+	var wat: bool = bool(game.watered[i])
+	var wc := Vector2((i % game.W) * 16 + 8, int(i / game.W) * 16)
+	var sp: Vector2 = game.get_viewport().get_canvas_transform() * wc
+	var title := str(info["name"])
+	var sub := "Reif - ernten!" if grown else ("wächst · %d %%" % int(prog * 100.0) if wat else "Durstig - bitte gießen")
+	if game.fert.has(i) and not grown:
+		sub += " · gedüngt"
+	var w := maxf(_tw(title, S_SM), _tw(sub, S_XS)) + 16.0
+	var r := Rect2(roundf(sp.x - w * 0.5), roundf(sp.y - 40.0 - (1.0 - _cc_a) * 4.0), w, 28.0)
+	r.position.x = clampf(r.position.x, 4.0, VW - w - 4.0)
+	r.position.y = maxf(r.position.y, 40.0)
+	var a := _cc_a
+	draw_rect(r.grow(1.0), Color(0, 0, 0, 0.25 * a))
+	draw_style_box(_sbf("hbf_crop", Color(0.05, 0.05, 0.08, 0.78), Color(1.0, 0.8, 0.45, 0.4), 6, Color(0, 0, 0, 0.3), 3), r)
+	if a < 1.0:
+		draw_rect(r, Color(0, 0, 0, 0.0))
+	_text(Vector2(r.position.x, r.position.y + 10.0), title, S_SM, Color(1.0, 0.95, 0.82, a), HORIZONTAL_ALIGNMENT_CENTER, w)
+	var bar := Rect2(r.position.x + 8.0, r.position.y + 14.0, w - 16.0, 3.0)
+	draw_rect(bar, Color(1, 1, 1, 0.15 * a))
+	var bc := Color(1.0, 0.82, 0.3) if grown else (Color(0.45, 0.85, 0.4) if wat else Color(0.95, 0.55, 0.3))
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * prog, bar.size.y)), Color(bc.r, bc.g, bc.b, a))
+	_text(Vector2(r.position.x, r.position.y + 25.0), sub, S_XS, Color(bc.r, bc.g, bc.b, 0.95 * a), HORIZONTAL_ALIGNMENT_CENTER, w)
+	# kleiner Zeiger zum Beet
+	draw_colored_polygon(PackedVector2Array([Vector2(clampf(sp.x, r.position.x + 6, r.end.x - 6) - 3.0, r.end.y), Vector2(clampf(sp.x, r.position.x + 6, r.end.x - 6) + 3.0, r.end.y), Vector2(clampf(sp.x, r.position.x + 6, r.end.x - 6), r.end.y + 4.0)]), Color(0.05, 0.05, 0.08, 0.78 * a))
