@@ -3189,6 +3189,8 @@ func _dlg_choice_ready() -> bool:
 
 
 func _dlg_pick(n: int) -> void:
+	if dlg.is_empty() or not dlg.has("choices") or n < 0 or n >= (dlg["choices"] as Array).size():
+		return
 	var cs: Array = dlg["choices"]
 	var opt: Dictionary = cs[n]
 	if opt.has("wild"):
@@ -9521,7 +9523,11 @@ func _demo_step() -> void:
 			portal_scrolls = 1
 			_interact()
 			print("DLG ", dlg.get("choices", []).size())
-			_dlg_pick(1)
+			var mk := 1
+			for ci in dlg.get("choices", []).size():
+				if str(dlg["choices"][ci].get("wild", "")) == "make":
+					mk = ci
+			_dlg_pick(mk)
 			print("PORTALS ", wildnis.portal_list())
 		elif f == 100:
 			player = wildnis.ORIGIN + Vector2(60 * 16, 45 * 16)
