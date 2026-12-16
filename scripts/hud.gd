@@ -228,6 +228,22 @@ const TEX_KINDS := {
 
 
 var _in_menu := false
+var _bdark := false
+
+
+## Buchfarben umschalten: dunkle Abendgold-Seiten (Guide, Erfolge) oder Papier (Karte)
+func _book_dark(on: bool) -> void:
+	_bdark = on
+	if on:
+		BK_INK = Color("f3e9da")
+		BK_MUT = Color("a99bc0")
+		BK_TITLE = Color("ffd27a")
+		BK_ORN = Color("e9962f")
+	else:
+		BK_INK = Color("3b2a1d")
+		BK_MUT = Color("8a735c")
+		BK_TITLE = Color("8c3f16")
+		BK_ORN = Color("c9962b")
 
 
 func _box(r: Rect2, kind: String) -> void:
@@ -841,8 +857,9 @@ func _draw() -> void:
 		draw_set_transform(mo, 0.0, Vector2(sc, sc))
 		draw_transform_now = Transform2D(0.0, Vector2(sc, sc), 0.0, mo)
 		var page: String = game.menu_page
-		# Menüs im Abendgold-Stil; Buch (Guide, Erfolge) bleibt Papier
-		_light = page == "guide" or page == "achievements"
+		# alle Menüs im Abendgold-Stil; auch das Buch (Guide, Erfolge) hat dunkle Seiten
+		_light = false
+		_book_dark(page == "guide" or page == "achievements")
 		if page == "main":
 			_draw_menu()
 		elif page == "inventory":
@@ -871,6 +888,7 @@ func _draw() -> void:
 			_draw_credits()
 		_light = false
 		_in_menu = false
+		_book_dark(false)
 		_shift(Vector2.ZERO)
 
 
@@ -3582,10 +3600,10 @@ var _mon_c := {}
 
 const BK_X := 96.0
 const BK_Y := 26.0
-const BK_INK := Color("3b2a1d")
-const BK_MUT := Color("8a735c")
-const BK_TITLE := Color("8c3f16")
-const BK_ORN := Color("c9962b")
+var BK_INK := Color("3b2a1d")
+var BK_MUT := Color("8a735c")
+var BK_TITLE := Color("8c3f16")
+var BK_ORN := Color("c9962b")
 const BK_TABS := [Color("5f9d58"), Color("d9894a"), Color("6f87c0"), Color("c0624e"), Color("a66bb8"), Color("d1ad45"), Color("4aa3a0"), Color("c8546a")]
 
 
@@ -3645,11 +3663,39 @@ func _draw_book_base(tab_page: String) -> Array:
 		_light = lo
 	_close_btn(Vector2(VW - 18, 22))
 	var book := Rect2(BK_X, BK_Y, 448, 320)
+	var pl := Rect2(BK_X + 22.0, BK_Y + 20.0, 208, 294)
+	var pr := Rect2(BK_X + 232.0, BK_Y + 20.0, 208, 294)
+	if _bdark:
+		# Abendgold-Buch: Nachtglas-Einband mit Goldkante, zwei dunkle Seiten, goldener Buchrücken
+		for k in 6:
+			var g := book.grow(2.0 + k * 2.5)
+			g.position.y += 4.0
+			draw_style_box(_gbox("shl_sh", Color(0, 0, 0, 0.07), Color(0, 0, 0, 0), 16, 0), g)
+		blur_rect(book, 6.0)
+		_grad_rr(book, 12.0, Color(UI_TOP.r, UI_TOP.g, UI_TOP.b, 0.97), Color(UI_BOT.r, UI_BOT.g, UI_BOT.b, 0.98))
+		_rim_rr(book, 12.0, Color(0, 0, 0, 0.6))
+		_rim_rr(book.grow(-1.0), 11.0, UI_RIM)
+		draw_line(Vector2(book.position.x + 16, book.position.y + 1.5), Vector2(book.end.x - 16, book.position.y + 1.5), Color(1, 0.95, 0.8, 0.35), 1.0)
+		for cp in [book.position + Vector2(7, 7), Vector2(book.end.x - 7, book.position.y + 7), Vector2(book.position.x + 7, book.end.y - 7), book.end - Vector2(7, 7)]:
+			var c0: Vector2 = cp
+			draw_colored_polygon(PackedVector2Array([c0 + Vector2(0, -2.5), c0 + Vector2(2.5, 0), c0 + Vector2(0, 2.5), c0 + Vector2(-2.5, 0)]), Color(UI_GOLD.r, UI_GOLD.g, UI_GOLD.b, 0.7))
+		for pg in [pl, pr]:
+			var pgr: Rect2 = pg
+			_grad_rr(pgr, 8.0, Color(0.03, 0.02, 0.06, 0.45), Color(0.03, 0.02, 0.06, 0.3))
+			_rim_rr(pgr, 8.0, UI_LINE)
+		var mid0 := pr.position.x
+		for k in 10:
+			var al0 := 0.18 * pow(1.0 - float(k) / 10.0, 1.6)
+			draw_rect(Rect2(mid0 - 2.0 - float(k), pl.position.y + 4, 1, pl.size.y - 8.0), Color(0, 0, 0, al0))
+			draw_rect(Rect2(mid0 + 1.0 + float(k), pr.position.y + 4, 1, pr.size.y - 8.0), Color(0, 0, 0, al0))
+		var steps := 24
+		for k in steps:
+			var e := 1.0 - absf((float(k) + 0.5) / float(steps) - 0.5) * 2.0
+			draw_rect(Rect2(mid0 - 1.0, pl.position.y + pl.size.y * float(k) / steps, 1.5, pl.size.y / steps + 0.5), Color(UI_GOLD.r, UI_GOLD.g, UI_GOLD.b, 0.08 + 0.5 * e))
+		return [pl, pr, book]
 	for k in 6:
 		draw_rect(book.grow(float(k) * 2.0 + 1.0), Color(0, 0, 0, 0.07))
 	_cover(book)
-	var pl := Rect2(BK_X + 22.0, BK_Y + 20.0, 208, 294)
-	var pr := Rect2(BK_X + 232.0, BK_Y + 20.0, 208, 294)
 	draw_texture_rect(_bk("page_l"), pl, false)
 	draw_texture_rect(_bk("page_r"), pr, false)
 	var mid := pr.position.x
@@ -3678,6 +3724,10 @@ func _draw_guide() -> void:
 		var tc: Color = BK_TABS[i % BK_TABS.size()]
 		if not on:
 			tc = tc.darkened(0.18)
+		if _bdark:
+			tc = UI_GOLD2 if on else Color(0.16, 0.12, 0.24)
+			if hov and not on:
+				tc = Color(0.26, 0.2, 0.36)
 		# Lesezeichen als Stoffband mit Kerbe
 		var nx := rr.end.x
 		var cy := rr.position.y + rr.size.y * 0.5
@@ -3698,7 +3748,13 @@ func _draw_guide() -> void:
 		var csz := S_SM if _tw(ctxt, S_SM) <= rr.size.x - 22.0 else S_XS
 		var lo2 := _light
 		_light = false
-		_text(Vector2(rr.position.x + 8, rr.position.y + rr.size.y * 0.5 + 4.0), ctxt, csz, Color(1, 1, 1, 1.0 if on or hov else 0.85), HORIZONTAL_ALIGNMENT_CENTER, rr.size.x - 16.0)
+		var tx0 := 8.0
+		if _bdark and not on:
+			var dc: Color = BK_TABS[i % BK_TABS.size()]
+			draw_circle(Vector2(rr.position.x + 8, rr.position.y + rr.size.y * 0.5), 2.5, dc)
+			tx0 = 13.0
+			draw_polyline(PackedVector2Array([rr.position, Vector2(rr.end.x, rr.position.y), Vector2(rr.end.x - 6.0, rr.position.y + rr.size.y * 0.5), Vector2(rr.end.x, rr.end.y), Vector2(rr.position.x, rr.end.y)]), Color(1.0, 0.8, 0.45, 0.35), 1.0)
+		_text(Vector2(rr.position.x + tx0, rr.position.y + rr.size.y * 0.5 + 4.0), ctxt, csz, (Color("3a2208") if on and _bdark else Color(1, 1, 1, 1.0 if on or hov else 0.85)), HORIZONTAL_ALIGNMENT_CENTER, rr.size.x - 16.0)
 		_light = lo2
 	# Inhalt
 	var list: Array = game.guide_list(game.guide_cat)
@@ -3793,7 +3849,7 @@ func _draw_guide() -> void:
 		var hk := "gprev" if side == 0 else "gnext"
 		_hit(Rect2(ac - Vector2(11, 11), Vector2(22, 22)), hk)
 		var hv := _is_hover(hk, 0)
-		draw_circle(ac, 8.0, BK_TITLE if hv else Color(0.55, 0.35, 0.18, 0.25))
+		draw_circle(ac, 8.0, BK_TITLE if hv else (Color(1, 1, 1, 0.1) if _bdark else Color(0.55, 0.35, 0.18, 0.25)))
 		var dr := -1.0 if side == 0 else 1.0
 		draw_colored_polygon(PackedVector2Array([ac + Vector2(3 * dr, 0), ac + Vector2(-2 * dr, -3.5), ac + Vector2(-2 * dr, 3.5)]),
 				Color(1, 1, 1) if hv else BK_INK)
@@ -3812,7 +3868,11 @@ func _draw_guide() -> void:
 		else:
 			lr = Rect2(mid + cw, pl.position.y, -cw, pl.size.y)
 			ltex = _bk("page_l")
-		if lr.size.x > 1.0:
+		if lr.size.x > 1.0 and _bdark:
+			_grad_rr(lr, 6.0, Color(0.2, 0.15, 0.3, 0.9 * leaf_a), Color(0.1, 0.07, 0.16, 0.9 * leaf_a))
+			var ex0: float = lr.end.x if cw >= 0.0 else lr.position.x
+			draw_rect(Rect2(ex0 - 1.0, lr.position.y + 4, 1.5, lr.size.y - 8), Color(UI_GOLD.r, UI_GOLD.g, UI_GOLD.b, 0.5 * leaf_a))
+		elif lr.size.x > 1.0:
 			draw_texture_rect(ltex, lr, false, Color(1, 1, 1, leaf_a))
 			var shade: float = absf(sin(a))
 			draw_rect(lr, Color(0.35, 0.22, 0.1, 0.16 * shade * leaf_a))
@@ -3847,7 +3907,7 @@ func _fit_size(t: String, max_s: int, w: float) -> int:
 
 
 func _ornament(p: Vector2, w: float) -> void:
-	var lc := Color(0.6, 0.42, 0.2, 0.45)
+	var lc := Color(1.0, 0.8, 0.45, 0.35) if _bdark else Color(0.6, 0.42, 0.2, 0.45)
 	draw_line(p, p + Vector2(w * 0.5 - 6, 0), lc, 1.0, true)
 	draw_line(p + Vector2(w * 0.5 + 6, 0), p + Vector2(w, 0), lc, 1.0, true)
 	var c := p + Vector2(w * 0.5, 0)
@@ -4662,14 +4722,14 @@ func _ach_badge(c: Vector2, rad: float, id: String, tier: int, done: bool, frac:
 		draw_circle(c, rad * 1.18, Color(tc.r, tc.g, tc.b, 0.12 + 0.05 * sin(tt * 2.0)))
 	# Grund: dunkler Verlauf
 	draw_circle(c, rad, Color(0.07, 0.05, 0.05))
-	draw_circle(c + Vector2(0, -rad * 0.15), rad * 0.82, Color(0.116, 0.127, 0.196) if done else Color(0.11, 0.09, 0.09))
+	draw_circle(c + Vector2(0, -rad * 0.15), rad * 0.82, Color(0.116, 0.127, 0.196) if done else (Color(0.24, 0.21, 0.32) if _bdark else Color(0.11, 0.09, 0.09)))
 	if done:
 		draw_circle(c + Vector2(0, -rad * 0.3), rad * 0.5, Color(tc.r, tc.g, tc.b, 0.13))
 	# Symbol
 	var ir := Rect2(c - Vector2(rad, rad) * 0.62, Vector2(rad, rad) * 1.24)
 	_ach_icon(id, ir, done, tt)
 	# Rand und Fortschritt
-	draw_arc(c, rad, 0.0, TAU, 32, tc.darkened(0.45) if done else Color(0.181, 0.199, 0.296), 2.0, true)
+	draw_arc(c, rad, 0.0, TAU, 32, tc.darkened(0.45) if done else (Color(0.45, 0.4, 0.56) if _bdark else Color(0.181, 0.199, 0.296)), 2.0, true)
 	if done:
 		draw_arc(c, rad, -PI * 0.5, PI * 1.5, 32, tc, 1.4, true)
 		# Glanzstreifen, der regelmäßig über das Abzeichen läuft
@@ -4788,7 +4848,7 @@ func _draw_achievements() -> void:
 	# Gesamtfortschritt oben auf der rechten Seite
 	var pw := pr.size.x - 40.0
 	_text(Vector2(pr.position.x + 20, pr.position.y + 22), "%d von %d geschafft" % [done, list.size()], S_SM, BK_INK)
-	draw_rect(Rect2(pr.position.x + 20, pr.position.y + 28, pw, 5), Color(0.25, 0.3, 0.55, 0.25))
+	draw_rect(Rect2(pr.position.x + 20, pr.position.y + 28, pw, 5), Color(1, 1, 1, 0.1) if _bdark else Color(0.25, 0.3, 0.55, 0.25))
 	draw_rect(Rect2(pr.position.x + 20, pr.position.y + 28, pw * float(done) / float(list.size()), 5), BK_ORN)
 	var cols := 3
 	var cw := (pl.size.x - 30.0) / float(cols)
@@ -4828,7 +4888,7 @@ func _draw_achievements() -> void:
 		if enabled:
 			_hit(Rect2(ac - Vector2(11, 11), Vector2(22, 22)), hk)
 		var hv2: bool = _is_hover(hk, 0) and enabled
-		draw_circle(ac, 8.0, BK_TITLE if hv2 else Color(0.55, 0.35, 0.18, 0.25 if enabled else 0.1))
+		draw_circle(ac, 8.0, BK_TITLE if hv2 else (Color(1, 1, 1, 0.1 if enabled else 0.04) if _bdark else Color(0.55, 0.35, 0.18, 0.25 if enabled else 0.1)))
 		var dr := -1.0 if side == 0 else 1.0
 		draw_colored_polygon(PackedVector2Array([ac + Vector2(3 * dr, 0), ac + Vector2(-2 * dr, -3.5), ac + Vector2(-2 * dr, 3.5)]),
 				Color(1, 1, 1) if hv2 else (BK_INK if enabled else BK_MUT))
@@ -5381,7 +5441,7 @@ func _mon_cell(e: Dictionary, c: Vector2, selected: bool, i: int) -> void:
 	var hov := _is_hover("gitem", i)
 	var bg := Color(0.3, 0.14, 0.18) if boss else Color(0.16, 0.18, 0.32)
 	if locked:
-		bg = Color(0.62, 0.56, 0.6) if boss else Color(0.56, 0.58, 0.68)
+		bg = Color(0.4, 0.32, 0.4) if boss else Color(0.34, 0.31, 0.45)
 	if selected or hov:
 		draw_circle(c, r + 2.5, Color(0.85, 0.55, 0.2, 0.35 if selected else 0.18))
 	draw_circle(c, r, bg)
