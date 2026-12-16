@@ -2344,6 +2344,8 @@ func _draw_hotbar() -> void:
 	var hov := _hover_slot()
 	# zwei Glas-Leisten: Werkzeuge und Saatgut
 	var t0: Rect2 = game._slot_rect(0)
+	if game.area == "wild":
+		_draw_wild_weapon(t0)
 	var t1: Rect2 = game._slot_rect(n_tools - 1)
 	var s0: Rect2 = game._slot_rect(n_tools)
 	_hb_bar(Rect2(t0.position - Vector2(3, 3), Vector2(t1.end.x - t0.position.x + 6, t0.size.y + 6)))
@@ -3585,6 +3587,10 @@ func _draw_guide() -> void:
 			_flip_t = 0.0
 			_flip_dir = 1.0 if key >= _flip_key else -1.0
 		_flip_key = key
+	if int(game.guide_cat) == 7:
+		_draw_mon_book(pl, pr, list, sel)
+		_hint_row(VW * 0.5, VH - 6.0, [["Maus", "Monster anklicken"], ["W/S", "weiter"], ["A/D", "Kapitel"], ["Esc", "schließen"]])
+		return
 	var lx := pl.position.x + 20.0
 	var head := str(cats[game.guide_cat])
 	if int(game.guide_cat) == 7:
@@ -5101,3 +5107,146 @@ func _draw_crop_card() -> void:
 	_text(Vector2(r.position.x, r.position.y + 25.0), sub, S_XS, Color(bc.r, bc.g, bc.b, 0.95 * a), HORIZONTAL_ALIGNMENT_CENTER, w)
 	# kleiner Zeiger zum Beet
 	draw_colored_polygon(PackedVector2Array([Vector2(clampf(sp.x, r.position.x + 6, r.end.x - 6) - 3.0, r.end.y), Vector2(clampf(sp.x, r.position.x + 6, r.end.x - 6) + 3.0, r.end.y), Vector2(clampf(sp.x, r.position.x + 6, r.end.x - 6), r.end.y + 4.0)]), Color(0.05, 0.05, 0.08, 0.78 * a))
+
+
+
+# ---------------------------------------------------------------- Monsterbuch als Bildertafel
+
+## Rechts alle Monster als runde Bilder nebeneinander, links die Beschreibung des gewählten.
+## Ring: gold = gezähmt, hell = besiegt, dunkel = noch unbekannt
+const MB_TAMED := Color(1.0, 0.78, 0.2)
+const MB_SEEN := Color(0.55, 0.62, 0.9)
+const MB_NONE := Color(0.35, 0.37, 0.5, 0.6)
+
+
+func _draw_mon_book(pl: Rect2, pr: Rect2, list: Array, sel: int) -> void:
+	# --- rechte Seite: Tafel
+	var mp: Array = game.monster_progress()
+	var ntamed := 0
+	for e in list:
+		if int(e.get("tamed", 0)) > 0:
+			ntamed += 1
+	var rx := pr.position.x + 18.0
+	_text(Vector2(rx, pr.position.y + 26), "Monster  %d/%d" % [int(mp[0]), int(mp[1])], S_LG, BK_TITLE)
+	_text(Vector2(rx, pr.position.y + 26), "gezähmt %d" % ntamed, S_XS, Color(0.7, 0.5, 0.1), HORIZONTAL_ALIGNMENT_RIGHT, pr.size.x - 36.0)
+	_ornament(Vector2(rx, pr.position.y + 33), pr.size.x - 36.0)
+	var cell := 20.0
+	var cols := 8
+	var gx := pr.position.x + (pr.size.x - cell * cols) * 0.5
+	var gy := pr.position.y + 40.0
+	var boss_start := list.size()
+	for i in list.size():
+		if bool(list[i].get("boss", false)):
+			boss_start = i
+			break
+	var row := 0
+	var col := 0
+	for i in list.size():
+		if i == boss_start:
+			if col != 0:
+				row += 1
+				col = 0
+			gy += 5.0
+			draw_line(Vector2(gx + 2, gy + row * cell - 3.0), Vector2(gx + cell * cols - 2, gy + row * cell - 3.0), Color(0.6, 0.3, 0.3, 0.35), 1.0)
+		var c := Vector2(gx + col * cell + cell * 0.5, gy + row * cell + cell * 0.5)
+		_mon_cell(list[i], c, i == sel, i)
+		col += 1
+		if col >= cols:
+			col = 0
+			row += 1
+	# Legende
+	var ly := pr.end.y - 13.0
+	var lx := pr.position.x + 22.0
+	for lg in [[MB_TAMED, "gezähmt"], [MB_SEEN, "besiegt"], [MB_NONE, "unbekannt"]]:
+		draw_arc(Vector2(lx + 4, ly - 3), 4.0, 0.0, TAU, 16, lg[0], 2.0)
+		_text(Vector2(lx + 11, ly), str(lg[1]), S_XS, BK_MUT)
+		lx += _tw(str(lg[1]), S_XS) + 22.0
+	# --- linke Seite: Beschreibung
+	var d: Dictionary = list[sel]
+	var dx := pl.position.x + 18.0
+	var maxw := pl.size.x - 36.0
+	var ty0 := pl.position.y
+	var di: String = str(d["icon"])
+	var dlocked: bool = bool(d.get("locked", false))
+	var boss: bool = bool(d.get("boss", false))
+	var pb := Rect2(dx, ty0 + 14.0, maxw, 78.0)
+	var bgc := Color(0.28, 0.14, 0.2, 1.0) if boss else Color(0.15, 0.17, 0.3, 1.0)
+	draw_style_box(_gbox("g_pbox%d" % (1 if boss else 0), bgc, Color(0.78, 0.6, 0.25, 0.9), 4, 0), pb)
+	for k2 in 5:
+		draw_circle(pb.get_center() + Vector2(0, 8), 42.0 - float(k2) * 8.0, Color(1, 1, 1, 0.03))
+	draw_rect(Rect2(pb.position.x + 6, pb.end.y - 14, pb.size.x - 12, 2), Color(0, 0, 0, 0.25))
+	if di.begins_with("mon:"):
+		_mon_draw(di.substr(4), Rect2(pb.position + Vector2(6, 4), pb.size - Vector2(12, 14)), dlocked)
+	else:
+		_paw(pb.get_center() + Vector2(0, -4), 14.0, Color(1.0, 0.82, 0.4))
+	if boss and not dlocked:
+		_text(Vector2(pb.position.x + 6, pb.position.y + 11), "BOSS", S_XS, Color("ffd166"))
+	var nt: int = int(d.get("tamed", 0))
+	if nt > 0:
+		var tl := "gezähmt x%d" % nt
+		var tw := _tw(tl, S_XS) + 10.0
+		var tr := Rect2(pb.end.x - tw - 4.0, pb.position.y + 4.0, tw, 10.0)
+		draw_style_box(_gbox("mb_tag", Color(0.35, 0.25, 0.05, 0.9), MB_TAMED, 3, 1), tr)
+		_text(Vector2(tr.position.x, tr.position.y + 8.0), tl, S_XS, MB_TAMED, HORIZONTAL_ALIGNMENT_CENTER, tw)
+	_text(Vector2(dx, ty0 + 110.0), str(d["t"]), _fit_size(str(d["t"]), S_LG, maxw), BK_TITLE if not dlocked else BK_MUT)
+	_ornament(Vector2(dx, ty0 + 117.0), maxw)
+	_draw_lines(d["lines"], dx, ty0 + 133.0, maxw, pl.end.y - 14.0)
+
+
+func _mon_cell(e: Dictionary, c: Vector2, selected: bool, i: int) -> void:
+	var locked: bool = bool(e.get("locked", false))
+	var boss: bool = bool(e.get("boss", false))
+	var tamed: bool = int(e.get("tamed", 0)) > 0
+	var r := 9.0
+	var hit := Rect2(c - Vector2(10.5, 10.5), Vector2(21, 21))
+	_hit(hit, "gitem", i)
+	var hov := _is_hover("gitem", i)
+	var bg := Color(0.3, 0.14, 0.18) if boss else Color(0.16, 0.18, 0.32)
+	if locked:
+		bg = Color(0.62, 0.56, 0.6) if boss else Color(0.56, 0.58, 0.68)
+	if selected or hov:
+		draw_circle(c, r + 2.5, Color(0.32, 0.4, 0.9, 0.35 if selected else 0.18))
+	draw_circle(c, r, bg)
+	draw_circle(c + Vector2(-2, -3), r * 0.55, Color(1, 1, 1, 0.06))
+	var ic: String = str(e["icon"])
+	if ic.begins_with("mon:"):
+		_mon_draw(ic.substr(4), Rect2(c - Vector2(8, 8), Vector2(16, 16)), locked)
+	else:
+		_paw(c, 6.0, Color(1.0, 0.82, 0.4))
+	var ring := MB_TAMED if tamed else (MB_NONE if locked else MB_SEEN)
+	if ic == "":
+		ring = MB_TAMED if game.tame.tamed.size() > 0 else MB_SEEN
+	draw_arc(c, r, 0.0, TAU, 24, ring, 2.0 if tamed else 1.5, true)
+	if tamed:
+		draw_arc(c, r + 1.6, 0.0, TAU, 24, Color(1.0, 0.9, 0.5, 0.45), 1.0, true)
+	if selected:
+		draw_arc(c, r + 3.0, -PI * 0.5 + _t * 2.0, PI * 1.0 + _t * 2.0, 16, Color(0.3, 0.38, 0.9, 0.9), 1.0, true)
+
+
+func _paw(c: Vector2, s: float, col: Color) -> void:
+	draw_circle(c + Vector2(0, s * 0.25), s * 0.42, col)
+	for q in [Vector2(-0.45, -0.25), Vector2(-0.16, -0.5), Vector2(0.16, -0.5), Vector2(0.45, -0.25)]:
+		draw_circle(c + q * s, s * 0.18, col)
+
+
+
+## Waffe in der Wildnis: Feld links neben der Werkzeugleiste (Klick oder X wechselt)
+func _draw_wild_weapon(t0: Rect2) -> void:
+	var wd: Dictionary = game.WEAPONS[game.weapon]
+	var danger: bool = game.wildnis.danger_near(180.0)
+	var r := Rect2(t0.position.x - 34.0, t0.position.y - 3.0, 26.0, t0.size.y + 6.0)
+	_hb_bar(r)
+	var sr := Rect2(r.position.x + 3.0, r.position.y + 3.0, 20.0, t0.size.y)
+	_hit(r, "wwpn", 0)
+	var hv := _is_hover("wwpn", 0)
+	var col: Color = wd["col"]
+	_hb_slot(sr, danger, hv, Color(col.r, col.g, col.b, 0.5) if danger else Color(0, 0, 0, 0), 0)
+	_hb_icon(game.dungeon.wp_tex[int(wd["icon"])], sr, 14.0)
+	if danger:
+		var pul := 0.5 + 0.5 * sin(_t * 8.0)
+		draw_rect(r.grow(1.0), Color(1.0, 0.35, 0.25, 0.35 + 0.4 * pul), false, 1.0)
+	_text(Vector2(sr.position.x + 1, sr.position.y + 7), "X", S_XS - 3, Color(1, 0.95, 0.8, 0.7))
+	if hv or danger:
+		var lab := "%s · Schaden %d%s" % [str(wd["name"]), int(game.weapon_dmg(game.weapon)), "  -  Monster! Angriff: E / Klick" if danger else "  -  X oder Klick: wechseln"]
+		var lw := _tw(lab, S_XS + 1) + 16.0
+		_hb_label(Rect2(clampf(r.get_center().x - lw * 0.5, 4.0, VW - lw - 4.0), r.position.y - 30.0, lw, 13.0), lab)

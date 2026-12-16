@@ -2159,3 +2159,12 @@ func _draw_ice_tile(pos: Vector2, tx: int, ty: int, h: int) -> void:
 		if nk != IC and nk != WA:
 			var rr := Rect2(pos, Vector2(T, 2)) if dv.y < 0 else (Rect2(pos + Vector2(0, T - 2), Vector2(T, 2)) if dv.y > 0 else (Rect2(pos, Vector2(2, T)) if dv.x < 0 else Rect2(pos + Vector2(T - 2, 0), Vector2(2, T))))
 			g.draw_rect(rr, Color(0.95, 0.97, 1.0, 0.85))
+
+
+
+## Ist ein angriffslustiges Monster in der Nähe? Dann trägt man die Waffe sichtbar in der Hand.
+func danger_near(rad: float = 130.0) -> bool:
+	for m in mobs:
+		if not bool(m["peace"]) and str(m["st"]) != "dead" and (m["p"] as Vector2).distance_to(g.player) < rad:
+			return true
+	return false

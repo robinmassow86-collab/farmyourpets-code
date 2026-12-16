@@ -1553,6 +1553,9 @@ func ui_click(h: Dictionary) -> void:
 			guide_cat = i
 			menu_sel = 0
 			_play("page", -6.0, 0.9)
+		"wwpn":
+			_cycle_weapon(1)
+			_say("Waffe: %s" % str(WEAPONS[weapon]["name"]))
 		"gitem":
 			menu_sel = i
 			_play("page", -8.0, randf_range(0.95, 1.08))
@@ -1703,6 +1706,9 @@ func _on_key(key: int) -> void:
 				_cycle_weapon(-1)
 			else:
 				_select_slot((selected + num_slots() - 1) % num_slots())
+		elif key == KEY_X and area == "wild":
+			_cycle_weapon(1)
+			_say("Waffe: %s" % str(WEAPONS[weapon]["name"]))
 		elif key == KEY_R or key == KEY_X:
 			if dun:
 				_cycle_weapon(1)
@@ -2764,7 +2770,7 @@ func monster_entries() -> Array:
 		lines.append(str(MON_TEXT.get(k, "")))
 		lines.append("Besiegt: %d" % n)
 		lines.insert(mini(2, lines.size()), _tame_line(k, false))
-		out.append({"t": str(info["name"]), "icon": "mon:" + k, "lines": lines})
+		out.append({"t": str(info["name"]), "icon": "mon:" + k, "lines": lines, "tamed": tamed_count(k, false), "tameable": _tame_line(k, false) != "Nicht zähmbar"})
 	for b in BOSS_ORDER:
 		var bk: String = b[0]
 		var kind: String = b[1]
@@ -2792,8 +2798,16 @@ func monster_entries() -> Array:
 		out.append({"t": bname, "icon": "mon:" + kind, "boss": true, "lines": [
 			"%s%s" % [kdisp, (": " + bt) if bt != "" else ""],
 			"Leben: %d, Schaden: %s" % [int(dungeon.boss_hp(kind, world)), _hearts_text(int(dungeon.KINDS[kind]["dmg"]))],
-			_tame_line(kind, true), "Fundort: " + str(b[3]), tx, "Besiegt: %d" % n2]})
+			_tame_line(kind, true), "Fundort: " + str(b[3]), tx, "Besiegt: %d" % n2], "tamed": tamed_count(kind, true), "tameable": _tame_line(kind, true) != "Nicht zähmbar"})
 	return out
+
+
+func tamed_count(kind: String, boss: bool) -> int:
+	var n := 0
+	for t in tame.tamed:
+		if str(t["k"]) == kind and bool(t["boss"]) == boss:
+			n += 1
+	return n
 
 
 func _tab(dir: int) -> void:
@@ -13976,7 +13990,7 @@ func _draw_player() -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	else:
 		var wst := _weapon_pose()
-		var armed: bool = dun or (area == "wild" and act_anim == "attack")
+		var armed: bool = dun or (area == "wild" and (act_anim == "attack" or (act_anim == "" and wildnis.danger_near())))
 		var behind: bool = armed and not wst.is_empty() and bool(wst["behind"])
 		if behind:
 			_draw_weapon(wst)
