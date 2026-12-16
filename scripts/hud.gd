@@ -23,7 +23,7 @@ const C_BG2 := Color(0.115, 0.126, 0.195, 0.94)
 const C_LINE := Color(0.366, 0.401, 0.577, 0.55)
 const C_ACC := Color("ffc861")
 const C_TXT := Color("fff6e6")
-const C_MUT := Color("c9b49b")
+const C_MUT := Color("c3b4d2")
 const C_INK := Color("2b1d10")
 const C_GOOD := Color("7fd48a")
 const C_BAD := Color("f07a6e")
@@ -210,8 +210,8 @@ func _tex_box(path: String, margin: int, mod: Color) -> StyleBoxTexture:
 ## Hologramm-Elemente (Wenrexa Free Hologram Interface): leuchtende Glas-Rahmen
 ## Flache Kästen: dunkles Glas mit goldenen Kanten (ersetzt die türkisen Pixel-UI-Rahmen)
 const FLAT_KINDS := {
-	"page": [Color(0.05, 0.055, 0.085, 0.93), Color(1.0, 0.82, 0.45, 0.45), 10, 6],
-	"panel": [Color(0.05, 0.055, 0.085, 0.88), Color(1.0, 0.82, 0.45, 0.32), 7, 3],
+	"page": [Color(0.09, 0.065, 0.13, 0.93), Color(1.0, 0.82, 0.45, 0.45), 10, 6],
+	"panel": [Color(0.085, 0.06, 0.12, 0.86), Color(1.0, 0.82, 0.45, 0.32), 7, 3],
 	"slot": [Color(1, 1, 1, 0.05), Color(1, 1, 1, 0.13), 4, 0],
 	"btn_h": [Color(1, 1, 1, 0.1), Color(1.0, 0.82, 0.45, 0.5), 5, 0],
 	"btn_a": [Color(1.0, 0.76, 0.35, 0.22), Color(1.0, 0.84, 0.5, 0.95), 5, 0],
@@ -227,14 +227,19 @@ const TEX_KINDS := {
 }
 
 
+var _in_menu := false
+
+
 func _box(r: Rect2, kind: String) -> void:
+	if not _light and _in_menu and _box2(r, kind):
+		return
 	if _light:
 		match kind:
 			"slot":
 				draw_style_box(_gbox("l_slot", Color(0.42, 0.36, 0.28, 0.09), Color(0.42, 0.36, 0.28, 0.28), 4, 0), r)
 				return
 			"sel":
-				draw_style_box(_gbox("l_sel", Color(0.32, 0.4, 0.9, 0.16), Color(0.28, 0.36, 0.82, 0.85), 4, 0), r)
+				draw_style_box(_gbox("l_sel", Color(0.85, 0.55, 0.2, 0.16), Color(0.72, 0.42, 0.14, 0.85), 4, 0), r)
 				return
 			"inset":
 				draw_style_box(_gbox("l_inset", Color(1, 1, 1, 0.28), Color(0.42, 0.36, 0.28, 0.22), 6, 0), r)
@@ -243,7 +248,7 @@ func _box(r: Rect2, kind: String) -> void:
 				draw_style_box(_gbox("l_chip", Color(0.42, 0.36, 0.28, 0.1), Color(0.42, 0.36, 0.28, 0.3), 7, 0), r)
 				return
 			"chip_on", "pill":
-				draw_style_box(_gbox("l_chipon", Color(0.23, 0.27, 0.63, 0.92), Color(0.2, 0.24, 0.55, 1.0), 7, 0), r)
+				draw_style_box(_gbox("l_chipon", Color(0.62, 0.32, 0.14, 0.92), Color(0.48, 0.22, 0.1, 1.0), 7, 0), r)
 				return
 			"btn_a", "row":
 				_tb_frame(r, true)
@@ -433,7 +438,6 @@ func _ink(c: Color) -> Color:
 
 ## Buchseite(n) als Hintergrund: Einband, linke und rechte Seite (Falz bei gutter), Titel wie im Guide
 func _book_page(r: Rect2, title: String, gutter: float) -> void:
-	draw_rect(Rect2(0, 0, VW, VH), Color(0.03, 0.04, 0.08, 0.84))
 	var book := r.grow(10.0)
 	for k in 6:
 		draw_rect(book.grow(float(k) * 2.0 + 1.0), Color(0, 0, 0, 0.07))
@@ -446,8 +450,8 @@ func _book_page(r: Rect2, title: String, gutter: float) -> void:
 		draw_texture_rect(_bk("page_r"), pr, false)
 		for k in 14:
 			var al := 0.2 * pow(1.0 - float(k) / 14.0, 1.8)
-			draw_rect(Rect2(gutter - 1.0 - float(k), pl.position.y, 1, pl.size.y - 12.0), Color(0.18, 0.2, 0.35, al))
-			draw_rect(Rect2(gutter + float(k), pr.position.y, 1, pr.size.y - 12.0), Color(0.18, 0.2, 0.35, al))
+			draw_rect(Rect2(gutter - 1.0 - float(k), pl.position.y, 1, pl.size.y - 12.0), Color(0.32, 0.2, 0.1, al))
+			draw_rect(Rect2(gutter + float(k), pr.position.y, 1, pr.size.y - 12.0), Color(0.32, 0.2, 0.1, al))
 	else:
 		draw_texture_rect(_bk("page_r"), inner, false)
 	_close_btn(Vector2(r.end.x + 1, r.position.y + 1))
@@ -767,20 +771,22 @@ func _draw() -> void:
 		var size := Vector2(3, 2) if game.season == 2 else Vector2(2, 2)
 		draw_rect(Rect2(pp.round(), size), pc)
 
-	_shift(Vector2(-(1.0 - _ie(0.0)) * 140.0, 0.0))
+	# offene Menüs schieben die Anzeige sanft aus dem Bild
+	var mh := _ease(clampf(_menu_t * 1.4, 0.0, 1.0)) if game.menu_open or _menu_t > 0.02 else 0.0
+	_shift(Vector2(-(1.0 - _ie(0.0) + mh) * 140.0, 0.0))
 	_draw_resources()
 	if not game.indoor and not game.dun and game.area != "wild":
 		_draw_quest()
 	if game.dun or game.area == "wild":
 		_draw_hearts()
-	_shift(Vector2((1.0 - _ie(0.1)) * 140.0, 0.0))
+	_shift(Vector2((1.0 - _ie(0.1) + mh) * 140.0, 0.0))
 	_draw_daycard(dusk)
 	if game.dun:
 		_draw_dun_map()
 	if game.area == "wild" and not game.dun:
 		_draw_wild_minimap()
 	_draw_buff_row(168.0 if game.dun else (116.0 if game.area == "wild" else (78.0 if game.moon_open() and game.moon_phase() == 6 else 62.0)))
-	_shift(Vector2(0.0, (1.0 - _ie(0.35)) * 60.0))
+	_shift(Vector2(0.0, (1.0 - _ie(0.35) + mh) * 60.0))
 	if game.dun:
 		_draw_weapon_bar()
 	elif game.build_open and game.place_mode != "":
@@ -828,14 +834,15 @@ func _draw() -> void:
 
 	if game.menu_open or _menu_t > 0.02:
 		var me := _ease(_menu_t)
-		draw_rect(Rect2(0, 0, VW, VH), Color(0.02, 0.03, 0.05, 0.55 * me))
+		_scrim(me)
+		_in_menu = true
 		var sc := 0.94 + 0.06 * me
 		var mo := Vector2(VW * 0.5, VH * 0.5) * (1.0 - sc) + Vector2(0.0, (1.0 - me) * 10.0)
 		draw_set_transform(mo, 0.0, Vector2(sc, sc))
 		draw_transform_now = Transform2D(0.0, Vector2(sc, sc), 0.0, mo)
 		var page: String = game.menu_page
-		# alle Menüs im hellen Buch-Stil (Karte bleibt dunkel)
-		_light = page != "map"
+		# Menüs im Abendgold-Stil; Buch (Guide, Erfolge) bleibt Papier
+		_light = page == "guide" or page == "achievements"
 		if page == "main":
 			_draw_menu()
 		elif page == "inventory":
@@ -863,6 +870,7 @@ func _draw() -> void:
 		else:
 			_draw_credits()
 		_light = false
+		_in_menu = false
 		_shift(Vector2.ZERO)
 
 
@@ -1110,10 +1118,23 @@ func _draw_dialog() -> void:
 		extra = 4.0 + 17.0 * cs.size()
 	var r := Rect2(70.0, VH - 100.0 - extra, 500.0, 78.0 + extra)
 	_hit(Rect2(0, 0, VW, VH), "dlg")
-	_paper_card(r.grow(4.0))
-	_light = true
-	var pr := Rect2(r.position.x + 8.0, r.position.y + 8.0, 52.0, 52.0)
-	_box(pr, "inset")
+	# Nachtglas-Karte mit Goldkante, Porträt im runden Medaillon
+	var cr0 := r.grow(4.0)
+	for k in 4:
+		var gsh := cr0.grow(2.0 + k * 2.0)
+		gsh.position.y += 4.0
+		draw_style_box(_gbox("dlg_sh", Color(0, 0, 0, 0.08), Color(0, 0, 0, 0), 14, 0), gsh)
+	blur_rect(cr0, 5.0)
+	_grad_rr(cr0, 12.0, Color(UI_TOP.r, UI_TOP.g, UI_TOP.b, 0.95), Color(UI_BOT.r, UI_BOT.g, UI_BOT.b, 0.96))
+	_rim_rr(cr0, 12.0, Color(0, 0, 0, 0.6))
+	_rim_rr(cr0.grow(-1.0), 11.0, UI_RIM)
+	draw_line(Vector2(cr0.position.x + 16, cr0.position.y + 1.5), Vector2(cr0.end.x - 16, cr0.position.y + 1.5), Color(1, 0.95, 0.8, 0.35), 1.0)
+	var pr := Rect2(r.position.x + 6.0, r.position.y + 6.0, 54.0, 54.0)
+	var pcn := pr.get_center()
+	draw_circle(pcn + Vector2(0, 2), 27.0, Color(0, 0, 0, 0.4))
+	draw_circle(pcn, 27.0, UI_GOLD2)
+	draw_circle(pcn, 25.5, Color("2c3a5a"))
+	draw_circle(pcn + Vector2(0, 10), 22.0, Color("3a4c70"))
 	var hair: String = npc["hair"]
 	if hair == "":
 		# Lagerfeuer statt Porträt
@@ -1123,14 +1144,15 @@ func _draw_dialog() -> void:
 		var t := _npc_tex(hair)
 		var tint: Color = npc["tint"]
 		var fr := int(_t * 6.0) % 9
-		draw_texture_rect_region(t, Rect2(pr.position.x - 22.0, pr.position.y - 10.0, 96.0, 64.0), Rect2(fr * 192, 0, 192, 128), tint)
+		draw_texture_rect_region(t, Rect2(pcn.x - 105.0, pcn.y - 58.0, 211.0, 141.0), Rect2(fr * 192, 0, 192, 128), tint)
+		draw_arc(pcn, 26.0, 0.0, TAU, 40, UI_GOLD, 1.5, true)
 	_text(Vector2(r.position.x + 68.0, r.position.y + 20.0), "%s" % npc["name"], S_MD, C_ACC)
 	_text(Vector2(r.position.x + 68.0 + _tw(str(npc["name"]), S_MD) + 8.0, r.position.y + 20.0), str(npc["title"]), S_SM, C_MUT)
 	# Freundschaftsherzen
 	var hn: int = game.hearts(id)
 	for k in (10 if game.town.NPCS.has(id) else 0):
 		var hp := Vector2(r.end.x - 118.0 + k * 11.0, r.position.y + 12.0)
-		var hc := Color(0.86, 0.25, 0.36) if k < hn else Color(0.55, 0.45, 0.35, 0.35)
+		var hc := Color(0.86, 0.25, 0.36) if k < hn else Color(1, 1, 1, 0.15)
 		draw_rect(Rect2(hp, Vector2(3, 3)), hc)
 		draw_rect(Rect2(hp + Vector2(4, 0), Vector2(3, 3)), hc)
 		draw_rect(Rect2(hp + Vector2(0, 2), Vector2(7, 2)), hc)
@@ -1138,7 +1160,7 @@ func _draw_dialog() -> void:
 		draw_rect(Rect2(hp + Vector2(2, 5), Vector2(3, 1)), hc)
 		draw_rect(Rect2(hp + Vector2(3, 6), Vector2(1, 1)), hc)
 	draw_multiline_string(_ui_font(S_SM), Vector2(r.position.x + 68.0, r.position.y + 38.0), text.substr(0, shown),
-			HORIZONTAL_ALIGNMENT_LEFT, 420.0, S_MD, 3, BK_INK)
+			HORIZONTAL_ALIGNMENT_LEFT, 420.0, S_MD, 3, C_TXT)
 	var key := "A" if game.pad_mode else "E"
 	if ready:
 		for n in cs.size():
@@ -2421,7 +2443,7 @@ func _sbf(key: String, bg: Color, border: Color, rad: int, sh: Color = Color(0, 
 		# auf Papier: helle Karte, Rahmenfarbe kräftiger
 		key = "lt_" + key
 		var hl := bg.get_luminance() > 0.12
-		bg = Color(0.32, 0.4, 0.9, 0.16) if hl else Color(0.42, 0.36, 0.28, 0.1)
+		bg = Color(0.85, 0.55, 0.2, 0.16) if hl else Color(0.42, 0.36, 0.28, 0.1)
 		border = Color(border.r * 0.55, border.g * 0.55, border.b * 0.6, maxf(0.45, border.a))
 		sh = Color(0, 0, 0, 0)
 		shs = 0
@@ -2511,6 +2533,15 @@ func _close_btn(c: Vector2) -> void:
 	var r := Rect2(c - Vector2(10, 10), Vector2(20, 20))
 	_hit(r, "close")
 	var on := _is_hover("close", 0)
+	if true:
+		var rad2 := 8.0 + (0.6 if on else 0.0)
+		draw_circle(c + Vector2(0, 1.5), rad2, Color(0, 0, 0, 0.4))
+		draw_circle(c, rad2, Color(0.55, 0.16, 0.16) if on else Color(0.1, 0.07, 0.15))
+		draw_arc(c, rad2, 0.0, TAU, 28, Color(1.0, 0.8, 0.45, 0.85 if on else 0.5), 1.0, true)
+		var xc := Color(1, 0.95, 0.85) if on else UI_GOLD
+		draw_line(c + Vector2(-3, -3), c + Vector2(3, 3), xc, 1.5, true)
+		draw_line(c + Vector2(3, -3), c + Vector2(-3, 3), xc, 1.5, true)
+		return
 	var rad := 9.0 + (0.8 if on else 0.0)
 	draw_circle(c + Vector2(0, 1.5), rad, Color(0, 0, 0, 0.35))
 	draw_circle(c, rad, Color(0.09, 0.1, 0.2))
@@ -2553,6 +2584,11 @@ func _page(r: Rect2, title: String) -> void:
 	fr.position.y = maxf(fr.position.y, 2.0)
 	fr.end.x = minf(fr.end.x, VW - 2.0)
 	fr.end.y = minf(fr.end.y, VH - 2.0)
+	if _in_menu:
+		var pic := {"shop": "rpg_money_gold_1", "cooking": "rpg_fire_1", "vault": "rpg_chest", "travel": "rpg_shoes",
+			"petcare": "rpg_feather", "credits": "rpg_feather"}
+		_shell(fr, title, "", str(pic.get(game.menu_page, "")), true, true)
+		return
 	_box(fr, "page")
 	_close_btn(Vector2(r.end.x + 1, r.position.y + 1))
 	# Titel mit Schatten und leichtem Glühen
@@ -2603,7 +2639,7 @@ func _footer(r: Rect2, s: String) -> void:
 		var keys: Array = []
 		var rest: Array = []
 		for w in words:
-			if rest.is_empty() and (w.length() <= 3 or w == "Enter" or w == "Leertaste") and w != "zu" and w != "je":
+			if rest.is_empty() and (w.length() <= 3 or w in ["Enter", "Leertaste", "Umschalt", "Shift", "Maus"]) and w != "zu" and w != "je":
 				keys.append(w)
 			else:
 				rest.append(w)
@@ -2645,12 +2681,26 @@ func _cap(p: Vector2, s: String) -> void:
 ## Kleine Tastenkappe (z.B. "Esc") für Hinweise.
 func _keycap(p: Vector2, k: String) -> float:
 	var w := maxf(12.0, _tw(k, S_XS) + 8.0)
+	if not _light:
+		var kr := Rect2(p.x, p.y - 8.5, w, 11.0)
+		_grad_rr(Rect2(kr.position + Vector2(0, 1.5), kr.size), 3.5, Color(0, 0, 0, 0.5), Color(0, 0, 0, 0.5))
+		_grad_rr(kr, 3.5, Color(0.32, 0.27, 0.42, 0.95), Color(0.2, 0.16, 0.28, 0.95))
+		_rim_rr(kr, 3.5, Color(1, 1, 1, 0.18))
+		_text(Vector2(p.x, p.y), k, S_XS, C_TXT, HORIZONTAL_ALIGNMENT_CENTER, w)
+		return w
 	_box(Rect2(p.x, p.y - 8.0, w, 11.0), "chip")
 	_text(Vector2(p.x, p.y), k, S_XS, C_TXT, HORIZONTAL_ALIGNMENT_CENTER, w)
 	return w
 
 
 func _hint_row(center_x: float, y: float, pairs: Array) -> void:
+	var lo := _light
+	_light = false
+	_hint_row2(center_x, y, pairs)
+	_light = lo
+
+
+func _hint_row2(center_x: float, y: float, pairs: Array) -> void:
 	var total := 0.0
 	for pr in pairs:
 		total += maxf(12.0, _tw(str(pr[0]), S_XS) + 8.0) + 4.0 + _tw(str(pr[1]), S_XS) + 12.0
@@ -2856,31 +2906,19 @@ func _furn_name(nm: String) -> String:
 func _draw_menu() -> void:
 	var items: Array = game._menu_items()
 	var al := _ease(_menu_t * 3.0)
-	# Hintergrund abdunkeln, sanfte Vignette
-	draw_rect(Rect2(0, 0, VW, VH), Color(0.05, 0.03, 0.02, 0.45 * al))
-	var rw := 236.0
-	var row_h := 17.0
-	var groups := [[0, 1, 2, 11, 13, 3], [5, 10, 6, 15, 7, 8, 14], [4, 12, 9]]
-	var gnames := ["Spiel", "Einstellungen", ""]
-	row_h = 14.5
-	var rh := 62.0 + items.size() * row_h + 3.0 * 12.0 + 16.0
-	var r := Rect2((VW - rw) * 0.5, (VH - rh) * 0.5 - 6.0 + (1.0 - al) * 10.0, rw, rh)
-	if _light:
-		_book_page(r, "", -1.0)
-	else:
-		_box(r, "page")
-	# Kopf: Logo
-	_text(Vector2(r.position.x, r.position.y + 25), "Farm Your Pets", S_LG + 5, C_ACC, HORIZONTAL_ALIGNMENT_CENTER, rw)
-	var sub := "%s %d  ·  Jahr %d  ·  %d Münzen" % [game.SEASONS[game.season], game.day_in_season, game.year, game.coins]
-	_text(Vector2(r.position.x, r.position.y + 38), sub, S_XS, C_MUT, HORIZONTAL_ALIGNMENT_CENTER, rw)
-	draw_rect(Rect2(r.position.x + 18, r.position.y + 45, rw - 36, 1), C_LINE)
-	var y := r.position.y + 52.0
+	var r := Rect2((VW - 430.0) * 0.5, 24.0 + (1.0 - al) * 10.0, 430.0, 310.0)
+	var sub := "%s %d  ·  Jahr %d" % [game.SEASONS[game.season], game.day_in_season, game.year]
+	_shell(r, "Farm Your Pets", sub, "rpg_plough")
+	var top := r.position.y + 54.0
+	var colw := (r.size.x - 34.0) * 0.5
+	var groups := [[0, 1, 2, 11, 13, 3], [4, 12, 9], [5, 10, 6, 15, 7, 8, 14]]
+	var cards := [Rect2(r.position.x + 12, top, colw, 6 * 21.0 + 22.0), Rect2(), Rect2(r.position.x + 22 + colw, top, colw, 7 * 21.0 + 22.0)]
+	cards[1] = Rect2(r.position.x + 12, (cards[0] as Rect2).end.y + 8.0, colw, 3 * 21.0 + 10.0)
+	var caps := ["Spiel", "", "Einstellungen"]
 	for gi in groups.size():
-		if gnames[gi] != "":
-			_text(Vector2(r.position.x + 18, y + 8), str(gnames[gi]).to_upper(), S_XS - 1, Color(C_MUT.r, C_MUT.g, C_MUT.b, 0.75))
-		else:
-			draw_rect(Rect2(r.position.x + 18, y + 5, rw - 36, 1), Color(C_LINE.r, C_LINE.g, C_LINE.b, 0.4))
-		y += 12.0
+		var cr: Rect2 = cards[gi]
+		_card(cr, str(caps[gi]))
+		var y := cr.position.y + (17.0 if caps[gi] != "" else 5.0)
 		for n in groups[gi]:
 			if n >= items.size():
 				continue
@@ -2891,34 +2929,36 @@ func _draw_menu() -> void:
 			if full.contains(": "):
 				label = full.get_slice(": ", 0)
 				state = full.get_slice(": ", 1)
-			var rr := Rect2(r.position.x + 10, y, rw - 20, row_h - 1)
+			var rr := Rect2(cr.position.x + 4, y, cr.size.x - 8, 20)
 			_hit(rr, "menu", n)
+			var hv := _is_hover("menu", n)
 			if sel:
-				_box(rr, "btn_a")
-				draw_rect(Rect2(rr.position.x + 3, rr.position.y + 4, 2, rr.size.y - 8), C_ACC)
-			var tc := C_ACC if sel else C_TXT
-			if n == 9 and not sel:
-				tc = C_BAD
-			_menu_icon(Vector2(rr.position.x + 12, rr.position.y + 8), n, tc if sel else Color(tc.r, tc.g, tc.b, 0.8))
-			_text(Vector2(rr.position.x + 24, rr.position.y + 11.5), label, S_SM + 1, tc)
+				_box(rr, "row")
+				draw_rect(Rect2(rr.position.x + 1, rr.position.y + 5, 2, rr.size.y - 10), UI_GOLD)
+			elif hv:
+				_box(rr, "btn_h")
+			var tc := UI_GOLD if sel else C_TXT
+			if n == 9:
+				tc = Color("ff8f7f") if not sel else Color("ffb3a6")
+			_menu_icon(Vector2(rr.position.x + 13, rr.position.y + 10), n, tc if sel else Color(tc.r, tc.g, tc.b, 0.75))
+			_text(Vector2(rr.position.x + 26, rr.position.y + 14), label, S_SM + 1, tc)
 			if state == "an" or state == "aus":
-				_toggle(Vector2(rr.end.x - 30, rr.position.y + 3), state == "an", sel)
+				_toggle(Vector2(rr.end.x - 30, rr.position.y + 4), state == "an", sel)
 			elif label == "Musik":
-				# Lautstärke als vier kleine Balken
 				var lv: int = game.music_lv
 				for b in 3:
 					var bh := 3.0 + b * 2.5
-					var bc := (C_INK if sel else C_ACC) if b < lv else Color(0.377, 0.414, 0.594, 0.5)
-					draw_rect(Rect2(rr.end.x - 34 + b * 6, rr.position.y + 13 - bh, 4, bh), bc)
-				_text(Vector2(rr.end.x - 64, rr.position.y + 11.5), state, S_XS + 1, tc)
+					var bc := UI_GOLD if b < lv else Color(1, 1, 1, 0.15)
+					draw_rect(Rect2(rr.end.x - 22 + b * 6, rr.position.y + 15 - bh, 4, bh), bc)
+				_text(Vector2(rr.end.x - 84, rr.position.y + 14), state, S_XS + 1, UI_DIM, HORIZONTAL_ALIGNMENT_RIGHT, 56)
 			elif state != "":
-				_text(Vector2(rr.end.x - 60, rr.position.y + 11.5), state, S_XS + 1, tc, HORIZONTAL_ALIGNMENT_RIGHT, 50)
+				_text(Vector2(rr.end.x - 70, rr.position.y + 14), state, S_XS + 1, UI_GOLD if sel else UI_DIM, HORIZONTAL_ALIGNMENT_RIGHT, 62)
 			elif sel:
-				_text(Vector2(rr.end.x - 16, rr.position.y + 11.5), "›", S_MD, C_ACC)
-			y += row_h
-	_hint_row(r.position.x + rw * 0.5, r.end.y - 7.0, [["W/S", "wählen"], ["E", "bestätigen"], ["Esc", "zurück"]])
+				_text(Vector2(rr.end.x - 14, rr.position.y + 14), "›", S_MD, UI_GOLD)
+			y += 21.0
+	_hint_row(r.position.x + r.size.x * 0.5, r.end.y - 11.0, [["W/S", "wählen"], ["E", "bestätigen"], ["Esc", "zurück"]])
 	if game.admin_on and (str(items[game.menu_sel]).begins_with("Ton") or str(items[game.menu_sel]).begins_with("Musik")):
-		_text(Vector2(r.position.x - 80, r.end.y + 14), game.audio_info(), S_XS, C_MUT, HORIZONTAL_ALIGNMENT_CENTER, rw + 160)
+		_text(Vector2(r.position.x - 80, r.end.y + 14), game.audio_info(), S_XS, C_MUT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x + 160)
 
 
 var _item_cache: Dictionary = {}
@@ -2951,53 +2991,69 @@ func _small_btn(r: Rect2, label: String, t: String, i: int, on: bool = true) -> 
 
 
 func _draw_hero() -> void:
-	var lo := _light
-	_light = true
 	_draw_hero_body()
-	_light = lo
 
 
 func _draw_hero_body() -> void:
 	var h = game.hero
-	var r := Rect2(70, 30, 500, 300)
-	_book_page(r, "Held", 398.0)
-	_tabs(r, "held")
+	_tabbar("held")
+	var r := Rect2(18, 32, 604, 314)
+	_shell(r, "Held", "Stufe %d · Rüstung %d · Block %d %%" % [h.level, h.armor(), int(h.block_power() * 100.0)], "rpg_swords")
+	var top := r.position.y + 54.0
+	var ca := Rect2(r.position.x + 12, top, 176, r.end.y - top - 30.0)
+	var cb := Rect2(ca.end.x + 10, top, 206, ca.size.y)
+	var cc := Rect2(cb.end.x + 10, top, r.end.x - cb.end.x - 22.0, ca.size.y)
+	_card(ca, "Werte")
+	_card(cb, "Ausrüstung")
+	_card(cc, "Waffen")
 	# --- Stufe und Werte
-	var x := r.position.x + 14.0
-	var y := r.position.y + 48.0
-	_text(Vector2(x, y), "Stufe %d" % h.level, S_LG, C_ACC)
-	y += 8.0
-	var xb := Rect2(x, y, 130, 6)
-	draw_style_box(_sbf("hbf_need", Color(0.05, 0.05, 0.08, 0.8), Color(1.0, 0.8, 0.45, 0.25), 4), xb)
-	draw_rect(Rect2(xb.position + Vector2(1, 1), Vector2(128.0 * float(h.xp) / float(h.xp_need()), 4)), Color(0.5, 0.85, 1.0))
+	var x := ca.position.x + 10.0
+	var y := ca.position.y + 30.0
+	# Stufen-Medaille
+	var mc := Vector2(x + 13, y - 2)
+	draw_circle(mc + Vector2(0, 1.5), 12.0, Color(0, 0, 0, 0.4))
+	draw_circle(mc, 12.0, UI_GOLD2)
+	draw_circle(mc, 10.5, Color("3a2a1a"))
+	draw_arc(mc, 12.0, -PI * 0.5, -PI * 0.5 + TAU * float(h.xp) / float(maxi(1, h.xp_need())), 24, Color("7fd0ff"), 2.0, true)
+	_text(Vector2(mc.x - 12, mc.y + 4.5), str(h.level), S_MD, UI_GOLD, HORIZONTAL_ALIGNMENT_CENTER, 24.0)
+	_text(Vector2(x + 32, y - 4), "Stufe %d" % h.level, S_MD + 1, C_TXT)
+	_text(Vector2(x + 32, y + 7), "%d / %d EP" % [h.xp, h.xp_need()], S_XS, UI_DIM)
+	y += 18.0
+	_meter(Rect2(x, y, ca.size.x - 20.0, 5), float(h.xp) / float(maxi(1, h.xp_need())), Color("5fb8ff"))
 	y += 15.0
-	_text(Vector2(x, y), "%d / %d EP" % [h.xp, h.xp_need()], S_XS, C_MUT)
-	_text(Vector2(x, y), "Punkte: %d" % h.points, S_SM, C_GOOD if h.points > 0 else C_MUT, HORIZONTAL_ALIGNMENT_RIGHT, 130.0)
-	y += 8.0
+	if h.points > 0:
+		_tag(Vector2(x, y), "%d Punkte frei" % h.points, C_GOOD)
+	else:
+		_text(Vector2(x, y), "Keine Punkte frei", S_XS, UI_DIM)
+	y -= 2.0
 	for i in h.STAT_ORDER.size():
 		var k: String = h.STAT_ORDER[i]
 		var sd: Dictionary = h.STATS[k]
-		y += 22.0
-		draw_rect(Rect2(x, y - 9, 3, 12), sd["col"])
-		_text(Vector2(x + 7, y), str(sd["name"]), S_SM, C_TXT)
-		_text(Vector2(x + 7, y), str(int(h.stats[k])), S_MD, sd["col"], HORIZONTAL_ALIGNMENT_RIGHT, 96.0)
-		_small_btn(Rect2(x + 110, y - 11, 18, 14), "+", "hstat", i, h.points > 0)
-		_text(Vector2(x + 7, y + 9), str(sd["desc"]), S_XS - 1, C_MUT)
+		y += 25.0
+		var sr0 := Rect2(x - 4, y - 12, ca.size.x - 12, 22)
+		_grad_rr(sr0, 5.0, Color(1, 1, 1, 0.04), Color(1, 1, 1, 0.01))
+		draw_rect(Rect2(x - 2, y - 8, 2, 14), sd["col"])
+		_text(Vector2(x + 4, y - 1), str(sd["name"]), S_SM, C_TXT)
+		_text(Vector2(x + 4, y + 8), str(sd["desc"]), S_XS - 1, UI_DIM, HORIZONTAL_ALIGNMENT_LEFT, ca.size.x - 60.0)
+		_text(Vector2(x, y + 1), str(int(h.stats[k])), S_MD, sd["col"], HORIZONTAL_ALIGNMENT_RIGHT, ca.size.x - 44.0)
+		_small_btn(Rect2(sr0.end.x - 20, y - 8, 16, 14), "+", "hstat", i, h.points > 0)
 	y += 26.0
-	_text(Vector2(x, y), "Rüstung %d   Block %d %%" % [h.armor(), int(h.block_power() * 100.0)], S_SM, C_TXT)
-	_text(Vector2(x, y + 12), "Leben %d   Energie %d" % [game.hp_max, int(h.mana_max())], S_SM, C_TXT)
+	var lr := Rect2(x - 4, y - 8, ca.size.x - 12, 26)
+	_grad_rr(lr, 5.0, Color(0, 0, 0, 0.3), Color(0, 0, 0, 0.2))
+	_heart(Vector2(x + 2, y - 4), 1.0)
+	_text(Vector2(x + 15, y + 4), "Leben %d" % game.hp_max, S_SM, C_TXT)
+	draw_circle(Vector2(x + 84, y + 1), 3.5, Color("5fb8ff"))
+	_text(Vector2(x + 92, y + 4), "Energie %d" % int(h.mana_max()), S_SM, C_TXT)
 	# --- Ausrüstung
-	var mx := r.position.x + 170.0
-	var my := r.position.y + 48.0
-	_cap(Vector2(mx, my), "Ausrüstung")
+	var mx := cb.position.x + 10.0
+	var my := cb.position.y + 12.0
 	for i in h.SLOTS.size():
 		var sl: String = h.SLOTS[i]
 		var sy: float = my + 8.0 + i * 24.0
-		var br := Rect2(mx, sy, 150, 21)
+		var br := Rect2(mx, sy, cb.size.x - 20.0, 21)
 		_hit(br, "hslot", i)
 		var hv := _is_hover("hslot", i)
-		draw_style_box(_sbf("hbf_eq%d" % int(hv), Color(0.04, 0.1, 0.13, 0.85) if not hv else Color(0.1, 0.25, 0.25, 0.85),
-				Color(1.0, 0.8, 0.45, 0.35), 5), br)
+		_slot2(br, false, hv)
 		var id: String = h.equip[sl]
 		if id != "":
 			draw_texture_rect(_item_tex(id), Rect2(br.position + Vector2(3, 2.5), Vector2(16, 16)), false)
@@ -3006,17 +3062,17 @@ func _draw_hero_body() -> void:
 			_text(Vector2(br.position.x + 23, br.position.y + 19), val, S_XS - 1, C_MUT)
 		else:
 			_text(Vector2(br.position.x + 8, br.position.y + 14), "%s: leer" % h.SLOT_NAMES[sl], S_SM, C_MUT)
-	var oy := my + 112.0
-	_cap(Vector2(mx, oy), "Im Besitz (klicken = anlegen)")
+	var oy := my + 116.0
+	_text(Vector2(mx, oy), "IM BESITZ  ·  KLICKEN = ANLEGEN", S_XS - 1, UI_DIM)
 	var n := 0
 	for aid in h.ARMOR_ORDER:
 		if not h.owned.has(aid):
 			continue
-		var ix: float = mx + float(n % 7) * 21.0
-		var iy: float = oy + 8.0 + float(n / 7) * 21.0
-		var ar := Rect2(ix, iy, 19, 19)
+		var ix: float = mx + float(n % 8) * 23.0
+		var iy: float = oy + 6.0 + float(n / 8) * 23.0
+		var ar := Rect2(ix, iy, 20, 20)
 		var worn: bool = h.equip[h.ARMOR[aid][0]] == aid
-		_hb_slot(ar, worn, _is_hover("hown", n), Color(0, 0, 0, 0), n)
+		_slot2(ar, worn, _is_hover("hown", n))
 		_hit(ar, "hown", n)
 		draw_texture_rect(_item_tex(aid), Rect2(ar.position + Vector2(1.5, 1.5), Vector2(16, 16)), false)
 		n += 1
@@ -3024,10 +3080,9 @@ func _draw_hero_body() -> void:
 		_text(Vector2(mx, oy + 20), "Noch keine Rüstung - beim Schmied", S_XS + 1, C_MUT)
 		_text(Vector2(mx, oy + 31), "kaufen oder in Truhen finden.", S_XS + 1, C_MUT)
 	# --- Waffen: Leiste sortieren und im Waffenständer verstauen
-	var wx := r.position.x + 336.0
-	var wy := r.position.y + 48.0
-	_cap(Vector2(wx, wy), "Waffenleiste")
-	_text(Vector2(wx + 80, wy), "Halten und ziehen", S_XS, C_MUT)
+	var wx := cc.position.x + 10.0
+	var wy := cc.position.y + 22.0
+	_text(Vector2(wx, wy), "LEISTE  ·  ZIEHEN ZUM SORTIEREN", S_XS - 1, UI_DIM)
 	var n_act: int = game.weapons.size()
 	var sy2: float = wy + 14.0 + n_act * 15.0
 	wzone_act = Rect2(wx - 5.0, wy + 4.0, 160.0, n_act * 15.0 + 6.0)
@@ -3059,7 +3114,7 @@ func _draw_hero_body() -> void:
 	if dragging and wzone_act.has_point(get_local_mouse_position()):
 		var jj: int = clampi(int((get_local_mouse_position().y - (wy + 6.0)) / 15.0), 0, n_act - 1)
 		draw_rect(Rect2(wx - 2.0, wy + 6.0 + jj * 15.0 - 2.0, 154.0, 2.0), Color(1.0, 0.8, 0.45, 0.95))
-	_cap(Vector2(wx, sy2), "Waffenständer")
+	_text(Vector2(wx, sy2 + 2.0), "WAFFENSTÄNDER", S_XS - 1, UI_DIM)
 	if h.stored.is_empty():
 		_text(Vector2(wx, sy2 + 16), "leer - Waffe hierher ziehen", S_XS + 1, C_MUT)
 	for i in h.stored.size():
@@ -3289,150 +3344,198 @@ func _inv_icon(ic: Array, p: Vector2, size: float) -> void:
 
 
 func _draw_inventory() -> void:
-	var lo := _light
-	_light = true
 	_draw_inventory_body()
-	_light = lo
 
 
 func _draw_inventory_body() -> void:
-	var r := Rect2(66, 20, 508, 320)
-	_book_page(r, "Inventar", 377.0)
-	_tabs(r, "inventory")
+	_tabbar("inventory")
+	var r := Rect2(18, 32, 604, 314)
 	var view: Array = inv_view()
-	var cols := INV_COLS
-	var slot := 34.0
-	var gap := 2.0
-	var gx := r.position.x + 16.0
-	# Kategorien
-	var cx := gx
+	var all_n := 0
+	for e0 in inv_entries():
+		all_n += int(e0["n"])
+	_shell(r, "Inventar", "%d Sorten · %d Stück" % [inv_entries().size(), all_n], "rpg_cargo_bag")
+	var top := r.position.y + 54.0
+	# --- Kategorien als Leiste links
+	var cat_icons := ["rpg_cargo_bag", "rpg_plough", "rpg_resources", "rpg_hammer", "rpg_fire_1"]
+	var cat_cols := [UI_GOLD, Color("9fd36b"), Color("ff9f6b"), Color("a9b8d6"), Color("f6c35a")]
+	var cr0 := Rect2(r.position.x + 12, top, 96, 5 * 24.0 + 10.0)
+	_card(cr0)
+	var counts := [inv_entries().size(), 0, 0, 0, 0]
+	for e1 in inv_entries():
+		counts[int(e1["cat"])] += 1
 	for i in INV_CATS.size():
-		var w: float = 10.0 + float(str(INV_CATS[i]).length()) * 4.8
-		var cr := Rect2(cx, r.position.y + 44, w, 16)
-		_hit(cr, "icat", i)
+		var rr := Rect2(cr0.position.x + 4, cr0.position.y + 5 + i * 24.0, cr0.size.x - 8, 22)
+		_hit(rr, "icat", i)
 		var on: bool = inv_cat == i
-		_box(cr, "pill" if on else "chip")
-		_text(Vector2(cr.position.x, cr.position.y + 11.5), str(INV_CATS[i]), S_XS, C_INK if on else C_TXT, HORIZONTAL_ALIGNMENT_CENTER, w)
-		cx += w + 3.0
-	# Raster (scrollt zeilenweise mit der Auswahl)
+		var hv := _is_hover("icat", i)
+		if on:
+			_box(rr, "row")
+			draw_rect(Rect2(rr.position.x + 1, rr.position.y + 5, 2, rr.size.y - 10), UI_GOLD)
+		elif hv:
+			_box(rr, "btn_h")
+		var cc: Color = cat_cols[i]
+		draw_circle(Vector2(rr.position.x + 14, rr.position.y + 11), 7.5, Color(cc.r, cc.g, cc.b, 0.18 if on else 0.1))
+		draw_texture_rect(_u3(str(cat_icons[i])), Rect2(rr.position.x + 9, rr.position.y + 6, 10, 10), false, cc if on or hv else Color(cc.r, cc.g, cc.b, 0.7))
+		_text(Vector2(rr.position.x + 26, rr.position.y + 14.5), str(INV_CATS[i]), S_SM, UI_GOLD if on else C_TXT)
+		_text(Vector2(rr.position.x, rr.position.y + 14.5), str(counts[i]), S_XS, UI_DIM, HORIZONTAL_ALIGNMENT_RIGHT, rr.size.x - 6.0)
+	# Haustiere unter den Kategorien
+	var pr0 := Rect2(cr0.position.x, cr0.end.y + 8.0, cr0.size.x, r.end.y - cr0.end.y - 38.0)
+	_card(pr0, "Haustiere")
+	if game.pets.is_empty():
+		_text(Vector2(pr0.position.x + 9, pr0.position.y + 26), "noch keine", S_SM, UI_DIM)
+	var pmax := int((pr0.size.y - 18.0) / 16.0)
+	for pi in mini(game.pets.size(), pmax):
+		var pet: Dictionary = game.pets[pi]
+		var ry: float = pr0.position.y + 18.0 + float(pi) * 16.0
+		_pet_icon(str(pet["name"]), Vector2(pr0.position.x + 6, ry - 2), 14.0)
+		_text(Vector2(pr0.position.x + 23, ry + 9), str(pet["pname"]), S_XS, C_TXT, HORIZONTAL_ALIGNMENT_LEFT, 44.0)
+		var hh: int = game.pet_hearts(pet)
+		for k in 5:
+			draw_circle(Vector2(pr0.end.x - 34.0 + k * 6, ry + 6), 2.0, Color(1.0, 0.42, 0.55) if k < hh else Color(1, 1, 1, 0.12))
+	# --- Raster in der Mitte
+	var cols := INV_COLS
+	var slot := 32.0
+	var gap := 4.0
+	var gw := cols * (slot + gap) - gap
+	var gcard := Rect2(cr0.end.x + 10.0, top, gw + 20.0, INV_ROWS * (slot + gap) - gap + 20.0)
+	_card(gcard)
+	var gx := gcard.position.x + 10.0
+	var gy := gcard.position.y + 10.0
 	var sel: int = clampi(game.menu_sel, 0, maxi(0, view.size() - 1))
 	var hov_i := -1
 	var first_row := 0
 	var sel_row: int = sel / cols
 	if sel_row >= INV_ROWS:
 		first_row = sel_row - INV_ROWS + 1
-	var gy := r.position.y + 68.0
 	for k in cols * INV_ROWS:
 		var idx: int = first_row * cols + k
 		var sr := Rect2(gx + float(k % cols) * (slot + gap), gy + float(k / cols) * (slot + gap), slot, slot)
 		var has: bool = idx < view.size()
+		var hv2 := has and _is_hover("islot", idx)
 		if has:
 			_hit(sr, "islot", idx)
-		var is_sel: bool = has and idx == sel
-		if has and _is_hover("islot", idx):
+		if hv2:
 			hov_i = idx
-		_box(sr, "sel" if is_sel else "slot")
+		var is_sel: bool = has and idx == sel
+		_slot2(sr, is_sel, hv2)
 		if has:
 			var e: Dictionary = view[idx]
 			var bob := 0.0
 			if is_sel:
 				bob = -roundf(sin(_t * 5.0) * 1.0)
-			_inv_icon(e["ic"], sr.position + Vector2(1, 1 + bob), 32.0)
-			_text(Vector2(sr.position.x, sr.end.y - 3), str(int(e["n"])), S_XS, C_TXT, HORIZONTAL_ALIGNMENT_RIGHT, slot - 3.0)
+			draw_set_transform(Vector2.ZERO)
+			_inv_icon(e["ic"], sr.position + Vector2(3, 2 + bob), 26.0)
+			_badge(sr.end - Vector2(2, 2), str(int(e["n"])))
+	# Bildlauf-Anzeige
+	var rows_total := int(ceil(float(view.size()) / float(cols)))
+	if rows_total > INV_ROWS:
+		var tr2 := Rect2(gcard.end.x - 5.0, gcard.position.y + 8.0, 2.0, gcard.size.y - 16.0)
+		draw_rect(tr2, Color(1, 1, 1, 0.08))
+		var th := tr2.size.y * float(INV_ROWS) / float(rows_total)
+		draw_rect(Rect2(tr2.position.x, tr2.position.y + (tr2.size.y - th) * float(first_row) / float(maxi(1, rows_total - INV_ROWS)), 2.0, th), Color(UI_GOLD.r, UI_GOLD.g, UI_GOLD.b, 0.7))
+	if view.is_empty():
+		_text(Vector2(gcard.position.x, gcard.get_center().y - 4.0), "Hier ist noch nichts.", S_MD, UI_DIM, HORIZONTAL_ALIGNMENT_CENTER, gcard.size.x)
+		_text(Vector2(gcard.position.x, gcard.get_center().y + 10.0), "Ernte, sammle oder koche etwas!", S_SM, UI_DIM, HORIZONTAL_ALIGNMENT_CENTER, gcard.size.x)
 	if hov_i >= 0:
 		sel = hov_i
-	# Werkzeuge und Waffen unter dem Raster
-	var ty := r.position.y + 68.0 + float(INV_ROWS) * (slot + gap) + 12.0
-	_cap(Vector2(gx, ty), "Werkzeuge")
+	# --- Ausrüstung unter dem Raster
+	var ecard := Rect2(gcard.position.x, gcard.end.y + 8.0, gcard.size.x, r.end.y - gcard.end.y - 38.0)
+	_card(ecard)
+	var ex := ecard.position.x + 10.0
+	var ey := ecard.position.y + 8.0
+	_text(Vector2(ex, ey + 6.0), "WERKZEUGE", S_XS - 1, UI_DIM)
 	for n in game.TOOLS.size():
-		var tr := Rect2(gx + 76.0 + float(n) * 30.0, ty - 12.0, 26, 22)
-		_box(tr, "slot")
-		_draw_icon(_ui_tex(game.TOOLS[n]["icon"]), tr.position + Vector2(5, 2), 16.0)
+		var tr := Rect2(ex + float(n) * 26.0, ey + 10.0, 23, 23)
+		_slot2(tr, false, false)
+		_draw_icon(_ui_tex(game.TOOLS[n]["icon"]), tr.position + Vector2(3.5, 3.5), 16.0)
 		var tid: String = game.TOOLS[n]["id"]
-		_text(Vector2(tr.position.x, tr.end.y - 2), str(int(game.tool_lv[tid])), S_XS - 1, C_ACC, HORIZONTAL_ALIGNMENT_RIGHT, 24.0)
-	# Arbeitsgeräte (wirken von selbst, Zahl = Stufe)
-	var gx2 := gx + 76.0 + float(game.TOOLS.size()) * 30.0 + 10.0
-	var gn := 0
-	for gid in game.ItemsScript.GADGET_ORDER:
-		var glv: int = game.gad_lv(gid)
-		if glv <= 0:
-			continue
-		if gx2 + float(gn) * 26.0 + 24.0 > 372.0:
-			break
-		var gr := Rect2(gx2 + float(gn) * 26.0, ty - 12.0, 24, 22)
-		_hit(gr, "igad", gn)
-		_box(gr, "slot")
-		_draw_icon(_item_tex("gad_" + gid), gr.position + Vector2(4, 3), 16.0)
-		_text(Vector2(gr.position.x, gr.end.y - 2), str(glv), S_XS - 1, C_GOOD, HORIZONTAL_ALIGNMENT_RIGHT, 22.0)
-		if _is_hover("igad", gn):
-			var gdd: Dictionary = game.ItemsScript.GADGETS[gid]
-			var tipr := Rect2(clampf(gr.position.x - 80.0, 4.0, VW - 214.0), gr.position.y - 34.0, 210, 30)
-			_box(tipr, "panel")
-			_text(tipr.position + Vector2(6, 11), "%s  Stufe %d" % [gdd["name"], glv], S_XS + 1, gdd["col"])
-			_text(tipr.position + Vector2(6, 24), str(gdd["desc"]), S_XS - 1, C_TXT, HORIZONTAL_ALIGNMENT_LEFT, 200.0)
-		gn += 1
-	var wy := ty + 24.0
-	_cap(Vector2(gx, wy), "Waffen")
+		_badge(tr.end - Vector2(1, 1), str(int(game.tool_lv[tid])), UI_GOLD)
+	var wx := ex + float(game.TOOLS.size()) * 26.0 + 12.0
+	_text(Vector2(wx, ey + 6.0), "WAFFEN", S_XS - 1, UI_DIM)
 	const WCELL := {"rost": "ci_8_2", "rubin": "ci_8_7", "mond": "ci_8_8", "smaragd": "ci_8_4", "hammer": "ci_14_3", "stahl": "ci_8_1"}
-	for wn in mini(game.weapons.size(), 6):
+	var wmax := int((ecard.end.x - wx - 6.0) / 26.0)
+	for wn in mini(game.weapons.size(), wmax):
 		var wid: String = game.weapons[wn]
 		var wdd: Dictionary = game.WEAPONS[wid]
-		var wr := Rect2(gx + 76.0 + float(wn) * 35.0, wy - 14.0, 33, 33)
-		_box(wr, "sel" if wid == game.weapon else "slot")
-		if WCELL.has(wid):
-			_inv_icon(["c32", str(WCELL[wid])], wr.position + Vector2(1, 1), 32.0)
-		else:
-			_draw_icon(game.dungeon.wp_tex[int(wdd["icon"])], wr.position + Vector2(1, 1), 32.0)
+		var wr := Rect2(wx + float(wn) * 26.0, ey + 10.0, 23, 23)
 		var iwr := w_rar(wid)
-		if iwr > 0:
-			var irc: Color = game.ItemsScript.RAR_COL[iwr]
-			draw_rect(wr.grow(-1.0), Color(irc.r, irc.g, irc.b, 0.8), false, 1.0)
-		if float(wdd["glow"]) > 0.0:
-			var wcol: Color = wdd["col"]
-			draw_rect(wr, Color(wcol.r, wcol.g, wcol.b, 0.10 + 0.08 * sin(_t * 3.0 + wn)))
-	# Detailkarte rechts
-	var dx := r.position.x + 16.0 + float(cols) * (slot + gap) + 14.0
-	var dw := r.end.x - dx - 14.0
-	var dr := Rect2(dx, r.position.y + 44, dw, 132)
-	_box(dr, "inset")
+		_slot2(wr, wid == game.weapon, false, game.ItemsScript.RAR_COL[iwr] if iwr > 0 else Color(0, 0, 0, 0))
+		if WCELL.has(wid):
+			_inv_icon(["c32", str(WCELL[wid])], wr.position + Vector2(2.5, 2.5), 18.0)
+		else:
+			_draw_icon(game.dungeon.wp_tex[int(wdd["icon"])], wr.position + Vector2(2.5, 2.5), 18.0)
+	# Arbeitsgeräte (wirken von selbst)
+	var gy2 := ey + 46.0
+	if ecard.end.y - gy2 > 20.0:
+		_text(Vector2(ex, gy2), "ARBEITSGERÄTE", S_XS - 1, UI_DIM)
+		var gn := 0
+		for gid in game.ItemsScript.GADGET_ORDER:
+			var glv: int = game.gad_lv(gid)
+			if glv <= 0:
+				continue
+			var gr := Rect2(ex + 70.0 + float(gn) * 22.0, gy2 - 9.0, 19, 19)
+			if gr.end.x > ecard.end.x - 6.0:
+				break
+			_hit(gr, "igad", gn)
+			_slot2(gr, false, _is_hover("igad", gn))
+			_draw_icon(_item_tex("gad_" + gid), gr.position + Vector2(2.5, 2.5), 14.0)
+			_badge(gr.end - Vector2(0, 0), str(glv), C_GOOD)
+			if _is_hover("igad", gn):
+				var gdd: Dictionary = game.ItemsScript.GADGETS[gid]
+				var tipr := Rect2(clampf(gr.position.x - 80.0, 4.0, VW - 214.0), gr.position.y - 34.0, 210, 30)
+				_card(tipr, "", true)
+				_grad_rr(tipr, 8.0, Color(0.08, 0.05, 0.12, 0.95), Color(0.05, 0.03, 0.08, 0.95))
+				_text(tipr.position + Vector2(7, 12), "%s  Stufe %d" % [gdd["name"], glv], S_XS + 1, gdd["col"])
+				_text(tipr.position + Vector2(7, 24), str(gdd["desc"]), S_XS - 1, C_TXT, HORIZONTAL_ALIGNMENT_LEFT, 198.0)
+			gn += 1
+	# --- Detailkarte rechts
+	var dr := Rect2(gcard.end.x + 10.0, top, r.end.x - gcard.end.x - 22.0, r.end.y - top - 30.0)
+	_card(dr, "", true)
 	if view.is_empty():
-		_text(Vector2(dr.position.x + 10, dr.position.y + 34), "Hier ist noch nichts.", S_MD, C_MUT)
-		_text(Vector2(dr.position.x + 10, dr.position.y + 52), "Ernte, sammle oder koche etwas!", S_SM, C_MUT)
+		_text(Vector2(dr.position.x, dr.get_center().y), "Nichts ausgewählt", S_SM, UI_DIM, HORIZONTAL_ALIGNMENT_CENTER, dr.size.x)
 	else:
 		var se: Dictionary = view[sel]
-		var ib := Rect2(dr.position.x + 10, dr.position.y + 10, 40, 40)
-		_box(ib, "slot")
-		_inv_icon(se["ic"], ib.position + Vector2(4, 4), 32.0)
-		_text(Vector2(ib.end.x + 10, dr.position.y + 24), str(se["name"]), S_LG, C_TXT, HORIZONTAL_ALIGNMENT_LEFT, dw - 70.0)
-		_text(Vector2(ib.end.x + 10, dr.position.y + 40), "%s  -  %d" % [str(INV_CATS[int(se["cat"])]), int(se["n"])], S_SM, C_ACC)
-		var pr: int = int(se["price"])
-		_text(Vector2(dr.position.x + 10, dr.position.y + 70), "Verkaufspreis" if pr > 0 else "Nicht verkäuflich", S_XS, C_MUT)
-		if pr > 0:
-			_text(Vector2(dr.position.x + 10, dr.position.y + 70), "%d Münzen" % pr, S_SM, C_ACC, HORIZONTAL_ALIGNMENT_RIGHT, dw - 20.0)
-			_text(Vector2(dr.position.x + 10, dr.position.y + 84), "Alle zusammen", S_XS, C_MUT)
-			_text(Vector2(dr.position.x + 10, dr.position.y + 84), "%d Münzen" % (pr * int(se["n"])), S_SM, C_TXT, HORIZONTAL_ALIGNMENT_RIGHT, dw - 20.0)
-		draw_rect(Rect2(dr.position.x + 10, dr.position.y + 94, dw - 20.0, 1), C_LINE)
-		var nl: Array = _wrap(str(se["note"]), dw - 20.0, S_SM)
-		for li in mini(nl.size(), 3):
-			_text(Vector2(dr.position.x + 10, dr.position.y + 108 + float(li) * 11.0), str(nl[li]), S_SM, C_TXT)
-	# Haustiere
-	var py := dr.end.y + 16.0
-	_cap(Vector2(dx, py), "Haustiere")
-	if game.pets.is_empty():
-		_text(Vector2(dx, py + 15), "noch keine", S_SM, C_MUT)
-	for pi in mini(game.pets.size(), 6):
-		var pet: Dictionary = game.pets[pi]
-		var ry: float = py + 14.0 + float(pi) * 14.0
-		_text(Vector2(dx, ry), str(pet["pname"]), S_XS + 1, C_TXT)
-		var hh: int = game.pet_hearts(pet)
+		var cc2: Color = cat_cols[int(se["cat"])]
+		# Bühne mit Lichtkreis
+		var stage := Rect2(dr.position.x + 8, dr.position.y + 8, dr.size.x - 16, 74)
+		_grad_rr(stage, 7.0, Color(cc2.r, cc2.g, cc2.b, 0.16), Color(0, 0, 0, 0.3))
+		var sc := stage.get_center()
 		for k in 5:
-			var hc := Color(1.0, 0.4, 0.55) if k < hh else Color(1, 1, 1, 0.15)
-			draw_circle(Vector2(dx + dw - 44.0 + k * 9, ry - 3), 2.6, hc)
-	if game.pets.size() > 6:
-		_text(Vector2(dx, py + 14.0 + 6.0 * 14.0), "+%d weitere" % (game.pets.size() - 6), S_XS, C_MUT)
-	_footer(r, "A D W S Auswahl   Q R Tabs   Esc schließen")
-	if view.size() > cols * INV_ROWS:
-		_text(Vector2(r.position.x, r.end.y - 7.0), "%d Gegenstände" % view.size(), S_XS, C_MUT, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 14.0)
+			draw_circle(sc + Vector2(0, 2), 34.0 - k * 6.0, Color(1.0, 0.9, 0.7, 0.03))
+		draw_set_transform(Vector2(sc.x, sc.y + 24.0), 0.0, Vector2(1.0, 0.28))
+		draw_circle(Vector2.ZERO, 18.0, Color(0, 0, 0, 0.35))
+		draw_set_transform(Vector2.ZERO)
+		var bob2 := sin(_t * 2.2) * 2.0
+		_inv_icon(se["ic"], sc - Vector2(22, 26 - bob2), 44.0)
+		# Funkeln
+		for k in 4:
+			var ph := fmod(_t * 0.6 + k * 0.25, 1.0)
+			var sp := sc + Vector2(cos(k * 1.7) * 30.0, -10.0 + sin(k * 2.3) * 16.0)
+			var s2 := sin(ph * PI)
+			draw_rect(Rect2(sp - Vector2(0.5, 0.5) * s2, Vector2(1.2, 1.2) * s2), Color(1, 1, 0.85, 0.8 * s2))
+		_text(Vector2(dr.position.x + 10, stage.end.y + 17.0), str(se["name"]), _fit_size(str(se["name"]), S_LG + 1, dr.size.x - 20.0), C_TXT)
+		var tw2 := _tag(Vector2(dr.position.x + 10, stage.end.y + 31.0), str(INV_CATS[int(se["cat"])]), cc2)
+		_text(Vector2(dr.position.x + 16 + tw2, stage.end.y + 30.0), "x %d" % int(se["n"]), S_SM, UI_DIM)
+		var ny := stage.end.y + 46.0
+		var nl: Array = _wrap(str(se["note"]), dr.size.x - 20.0, S_SM)
+		for li in mini(nl.size(), 4):
+			_text(Vector2(dr.position.x + 10, ny + float(li) * 11.0), str(nl[li]), S_SM, Color(C_TXT.r, C_TXT.g, C_TXT.b, 0.85))
+		# Preis unten
+		var pr: int = int(se["price"])
+		var pb := Rect2(dr.position.x + 8, dr.end.y - 40.0, dr.size.x - 16, 32)
+		_grad_rr(pb, 6.0, Color(0, 0, 0, 0.3), Color(0, 0, 0, 0.2))
+		if pr > 0:
+			_text(Vector2(pb.position.x + 8, pb.position.y + 12), "Stückpreis", S_XS, UI_DIM)
+			_text(Vector2(pb.position.x + 8, pb.position.y + 25), "Alle zusammen", S_XS, UI_DIM)
+			_text(Vector2(pb.position.x, pb.position.y + 12), "%s" % _fmt_num(pr), S_SM, UI_GOLD, HORIZONTAL_ALIGNMENT_RIGHT, pb.size.x - 18.0)
+			_text(Vector2(pb.position.x, pb.position.y + 25), "%s" % _fmt_num(pr * int(se["n"])), S_SM, C_TXT, HORIZONTAL_ALIGNMENT_RIGHT, pb.size.x - 18.0)
+			for yy in [pb.position.y + 9.0, pb.position.y + 22.0]:
+				draw_circle(Vector2(pb.end.x - 9.0, yy), 3.2, UI_GOLD2)
+				draw_circle(Vector2(pb.end.x - 9.0, yy - 0.4), 2.5, UI_GOLD)
+		else:
+			_text(Vector2(pb.position.x, pb.position.y + 19), "Nicht verkäuflich", S_SM, UI_DIM, HORIZONTAL_ALIGNMENT_CENTER, pb.size.x)
+	_hint_row(r.position.x + r.size.x * 0.5, r.end.y - 11.0, [["W/A/S/D", "Auswahl"], ["Maus", "Kategorie"], ["Q/R", "Reiter"], ["Esc", "schließen"]])
 
 
 func _pet_icon(pname: String, p: Vector2, size: float) -> void:
@@ -3479,9 +3582,9 @@ var _mon_c := {}
 
 const BK_X := 96.0
 const BK_Y := 26.0
-const BK_INK := Color("2a3050")
-const BK_MUT := Color("6e7692")
-const BK_TITLE := Color("3a46a0")
+const BK_INK := Color("3b2a1d")
+const BK_MUT := Color("8a735c")
+const BK_TITLE := Color("8c3f16")
 const BK_ORN := Color("c9962b")
 const BK_TABS := [Color("5f9d58"), Color("d9894a"), Color("6f87c0"), Color("c0624e"), Color("a66bb8"), Color("d1ad45"), Color("4aa3a0"), Color("c8546a")]
 
@@ -3535,9 +3638,11 @@ func _bk_icon(ic: String, p: Vector2, size: float, locked: bool = false) -> void
 
 ## Zeichnet Hintergrund, Einband und Seiten; gibt [linke Seite, rechte Seite, Buch] zurück
 func _draw_book_base(tab_page: String) -> Array:
-	draw_rect(Rect2(0, 0, VW, VH), Color(0.03, 0.04, 0.08, 0.84))
 	if tab_page != "":
-		_tabs(Rect2(BK_X, 6, 448 + 40, 0), tab_page)
+		var lo := _light
+		_light = false
+		_tabbar(tab_page)
+		_light = lo
 	_close_btn(Vector2(VW - 18, 22))
 	var book := Rect2(BK_X, BK_Y, 448, 320)
 	for k in 6:
@@ -3550,8 +3655,8 @@ func _draw_book_base(tab_page: String) -> Array:
 	var mid := pr.position.x
 	for k in 16:
 		var al := 0.2 * pow(1.0 - float(k) / 16.0, 1.8)
-		draw_rect(Rect2(mid - 1.0 - float(k), pl.position.y, 1, pl.size.y - 12.0), Color(0.18, 0.2, 0.35, al))
-		draw_rect(Rect2(mid + float(k), pr.position.y, 1, pr.size.y - 12.0), Color(0.18, 0.2, 0.35, al))
+		draw_rect(Rect2(mid - 1.0 - float(k), pl.position.y, 1, pl.size.y - 12.0), Color(0.32, 0.2, 0.1, al))
+		draw_rect(Rect2(mid + float(k), pr.position.y, 1, pr.size.y - 12.0), Color(0.32, 0.2, 0.1, al))
 	return [pl, pr, book]
 
 
@@ -3573,11 +3678,28 @@ func _draw_guide() -> void:
 		var tc: Color = BK_TABS[i % BK_TABS.size()]
 		if not on:
 			tc = tc.darkened(0.18)
-		draw_style_box(_gbox("g_tab%d%d" % [i, 1 if on else 0], tc, tc.lightened(0.35), 5, 3), rr)
-		draw_rect(Rect2(rr.position.x + 8, rr.position.y + 2, rr.size.x - 14, 1), Color(1, 1, 1, 0.3))
+		# Lesezeichen als Stoffband mit Kerbe
+		var nx := rr.end.x
+		var cy := rr.position.y + rr.size.y * 0.5
+		var rib := PackedVector2Array([rr.position, Vector2(nx, rr.position.y), Vector2(nx - 6.0, cy), Vector2(nx, rr.end.y), Vector2(rr.position.x, rr.end.y)])
+		var sh := PackedVector2Array()
+		for q in rib:
+			sh.append(q + Vector2(1, 2))
+		draw_colored_polygon(sh, Color(0, 0, 0, 0.3))
+		var rc := PackedColorArray()
+		for q in rib:
+			rc.append(tc.lightened(0.12) if q.y < cy else tc.darkened(0.12))
+		draw_polygon(rib, rc)
+		draw_line(Vector2(rr.position.x + 2, rr.position.y + 2), Vector2(nx - 3, rr.position.y + 2), Color(1, 1, 1, 0.3), 1.0)
+		for yy in [rr.position.y + 3.5, rr.end.y - 3.5]:
+			for xx in range(int(rr.position.x) + 12, int(nx) - 8, 4):
+				draw_rect(Rect2(xx, yy, 2, 0.8), Color(1, 1, 1, 0.25))
 		var ctxt := str(cats[i])
-		var csz := S_SM if _tw(ctxt, S_SM) <= rr.size.x - 18.0 else S_XS
-		_text(Vector2(rr.position.x + 10, rr.position.y + rr.size.y * 0.5 + 4.0), ctxt, csz, Color(1, 1, 1, 1.0 if on or hov else 0.85), HORIZONTAL_ALIGNMENT_CENTER, rr.size.x - 12.0)
+		var csz := S_SM if _tw(ctxt, S_SM) <= rr.size.x - 22.0 else S_XS
+		var lo2 := _light
+		_light = false
+		_text(Vector2(rr.position.x + 8, rr.position.y + rr.size.y * 0.5 + 4.0), ctxt, csz, Color(1, 1, 1, 1.0 if on or hov else 0.85), HORIZONTAL_ALIGNMENT_CENTER, rr.size.x - 16.0)
+		_light = lo2
 	# Inhalt
 	var list: Array = game.guide_list(game.guide_cat)
 	var sel: int = clampi(game.menu_sel, 0, list.size() - 1)
@@ -3613,9 +3735,9 @@ func _draw_guide() -> void:
 		_hit(rr2, "gitem", i)
 		var locked: bool = bool(list[i].get("locked", false))
 		if i == sel:
-			draw_style_box(_gbox("g_sel", Color(0.32, 0.4, 0.9, 0.16), Color(0.28, 0.36, 0.82, 0.75), 4, 0), rr2)
+			draw_style_box(_gbox("g_sel", Color(0.85, 0.55, 0.2, 0.16), Color(0.72, 0.42, 0.14, 0.75), 4, 0), rr2)
 		elif _is_hover("gitem", i):
-			draw_style_box(_gbox("g_hov", Color(0.2, 0.25, 0.5, 0.08), Color(0, 0, 0, 0), 4, 0), rr2)
+			draw_style_box(_gbox("g_hov", Color(0.5, 0.32, 0.15, 0.08), Color(0, 0, 0, 0), 4, 0), rr2)
 		var ic: String = str(list[i]["icon"])
 		var off := 8.0
 		if ic != "":
@@ -3657,7 +3779,7 @@ func _draw_guide() -> void:
 		var tx := dx
 		if di != "":
 			var ib := Rect2(dx - 2, ty0 + 16.0, 42, 42)
-			draw_style_box(_gbox("g_icon", Color(0.2, 0.25, 0.5, 0.1), Color(0.35, 0.4, 0.75, 0.7), 6, 0), ib)
+			draw_style_box(_gbox("g_icon", Color(0.5, 0.32, 0.15, 0.1), Color(0.72, 0.5, 0.25, 0.7), 6, 0), ib)
 			_bk_icon(di, Vector2(dx + 1, ty0 + 19.0), 36.0)
 			tx = dx + 50.0
 		_text(Vector2(tx, ty0 + 42.0), str(d["t"]), _fit_size(str(d["t"]), S_LG + 2, maxw - (tx - dx)), BK_TITLE)
@@ -3671,7 +3793,7 @@ func _draw_guide() -> void:
 		var hk := "gprev" if side == 0 else "gnext"
 		_hit(Rect2(ac - Vector2(11, 11), Vector2(22, 22)), hk)
 		var hv := _is_hover(hk, 0)
-		draw_circle(ac, 8.0, BK_TITLE if hv else Color(0.3, 0.36, 0.7, 0.28))
+		draw_circle(ac, 8.0, BK_TITLE if hv else Color(0.55, 0.35, 0.18, 0.25))
 		var dr := -1.0 if side == 0 else 1.0
 		draw_colored_polygon(PackedVector2Array([ac + Vector2(3 * dr, 0), ac + Vector2(-2 * dr, -3.5), ac + Vector2(-2 * dr, 3.5)]),
 				Color(1, 1, 1) if hv else BK_INK)
@@ -3693,9 +3815,9 @@ func _draw_guide() -> void:
 		if lr.size.x > 1.0:
 			draw_texture_rect(ltex, lr, false, Color(1, 1, 1, leaf_a))
 			var shade: float = absf(sin(a))
-			draw_rect(lr, Color(0.2, 0.22, 0.4, 0.16 * shade * leaf_a))
+			draw_rect(lr, Color(0.35, 0.22, 0.1, 0.16 * shade * leaf_a))
 			var ex: float = lr.end.x if cw >= 0.0 else lr.position.x
-			draw_rect(Rect2(ex - 2.0, lr.position.y, 3, lr.size.y), Color(0.25, 0.28, 0.5, 0.25 * leaf_a))
+			draw_rect(Rect2(ex - 2.0, lr.position.y, 3, lr.size.y), Color(0.4, 0.26, 0.12, 0.25 * leaf_a))
 			draw_rect(Rect2(ex + (1.0 if cw >= 0.0 else -9.0), lr.position.y + 4.0, 8, lr.size.y - 8.0), Color(0, 0, 0, 0.06 * shade * leaf_a))
 	_hint_row(VW * 0.5, VH - 6.0, [["Maus", "klicken"], ["W/S", "blättern"], ["A/D", "Kapitel"], ["Esc", "schließen"]])
 
@@ -3725,7 +3847,7 @@ func _fit_size(t: String, max_s: int, w: float) -> int:
 
 
 func _ornament(p: Vector2, w: float) -> void:
-	var lc := Color(0.35, 0.4, 0.7, 0.45)
+	var lc := Color(0.6, 0.42, 0.2, 0.45)
 	draw_line(p, p + Vector2(w * 0.5 - 6, 0), lc, 1.0, true)
 	draw_line(p + Vector2(w * 0.5 + 6, 0), p + Vector2(w, 0), lc, 1.0, true)
 	var c := p + Vector2(w * 0.5, 0)
@@ -4398,57 +4520,79 @@ func _draw_cooking() -> void:
 
 
 func _draw_look() -> void:
-	var lo := _light
-	_light = true
 	_draw_look_body()
-	_light = lo
 
 
 func _draw_look_body() -> void:
-	var r := Rect2(170, 8, 300, 344)
-	_book_page(r, "Aussehen", -1.0)
-	_tabs(r, "look")
+	_tabbar("look")
+	var r := Rect2(18, 32, 604, 314)
+	_shell(r, "Aussehen", "Frisur, Farben, Kleidung und Zubehör", "rpg_healing_magic", false)
+	var top := r.position.y + 54.0
 	var tex: Texture2D = game.player_tex["idle"]
 	var fr := int(Time.get_ticks_msec() / 160) % 9
-	var pv := Rect2(r.position.x + 80, r.position.y + 34, 140, 100)
-	_box(pv, "inset")
-	draw_rect(Rect2(pv.position.x + 1, pv.position.y + 66, pv.size.x - 2, 33), Color(0.25, 0.42, 0.24, 0.7))
-	draw_texture_rect_region(tex, Rect2(pv.position.x - 50, pv.position.y - 22, 240, 160), Rect2(fr * 192, 0, 192, 128))
-	game.draw_wear_hud(self, Vector2(pv.position.x - 50, pv.position.y - 22), 2.5, fr)
+	# Bühne links: Himmel, Wiese, Figur groß
+	var pv := Rect2(r.position.x + 12, top, 220, r.end.y - top - 30.0)
+	_grad_rr(pv, 8.0, Color("6fa9d8"), Color("cfe7f2"))
+	for k in 3:
+		var cx0 := pv.position.x + 30.0 + k * 70.0 + fmod(_t * 4.0, 40.0)
+		draw_circle(Vector2(cx0, pv.position.y + 30 + k * 9), 9.0, Color(1, 1, 1, 0.55))
+		draw_circle(Vector2(cx0 + 10, pv.position.y + 27 + k * 9), 11.0, Color(1, 1, 1, 0.55))
+	var gr := Rect2(pv.position.x, pv.end.y - 70.0, pv.size.x, 70.0)
+	draw_rect(gr, Color("5fa64a"))
+	draw_rect(Rect2(gr.position.x, gr.position.y, gr.size.x, 3), Color("7cc45c"))
+	for k in 20:
+		var gx0 := gr.position.x + fmod(k * 37.0, gr.size.x)
+		draw_rect(Rect2(gx0, gr.position.y + 10 + fmod(k * 13.0, 50.0), 2, 2), Color("4c8f3c"))
+	_rim_rr(pv, 8.0, Color(1.0, 0.8, 0.45, 0.5))
+	var pc := Vector2(pv.get_center().x, gr.position.y + 6.0)
+	draw_set_transform(pc + Vector2(0, 2), 0.0, Vector2(1.0, 0.3))
+	draw_circle(Vector2.ZERO, 26.0, Color(0, 0, 0, 0.25))
+	draw_set_transform(Vector2.ZERO)
+	var k := 2.4
+	var fo := Vector2(pc.x - 96.0 * k, pc.y - 70.0 * k)
+	draw_texture_rect_region(tex, Rect2(fo, Vector2(192, 128) * k), Rect2(fr * 192, 0, 192, 128))
+	game.draw_wear_hud(self, fo, 2.0 * k, fr)
+	# Liste rechts
+	var lc := Rect2(pv.end.x + 10.0, top, r.end.x - pv.end.x - 22.0, pv.size.y)
+	_card(lc)
 	var labels := ["Frisur", "Haarfarbe", "Hautton", "Kleidung", "Akzent", "Kopfbedeckung", "Brille"]
 	var cols: Array = [Color(0, 0, 0, 0), game.Looks.HAIR_MID, game.Looks.SKIN_MID, game.Looks.CLOTH_MID, game.Looks.ACC_MID]
 	var cidx: Array = [0, 1, 0, 2, 3]
 	for row in 7:
-		var ry: float = r.position.y + 142.0 + float(row) * 22.0
-		var rr := Rect2(r.position.x + 14, ry, r.size.x - 28, 19)
+		var ry: float = lc.position.y + 8.0 + float(row) * 27.0
+		var rr := Rect2(lc.position.x + 6, ry, lc.size.x - 12, 24)
 		var sel: bool = game.look_row == row
 		_hit(rr, "look_row", row)
 		if sel:
-			draw_rect(rr, Color(1, 1, 1, 0.07))
-			draw_rect(Rect2(rr.position.x, rr.position.y + 2, 2, rr.size.y - 4), C_ACC)
-		_text(Vector2(rr.position.x + 8, ry + 13), str(labels[row]), S_SM, C_ACC if sel else C_MUT)
-		var cx := rr.position.x + 150.0
+			_box(rr, "row")
+			draw_rect(Rect2(rr.position.x + 1, rr.position.y + 6, 2, rr.size.y - 12), UI_GOLD)
+		elif _is_hover("look_row", row):
+			_box(rr, "btn_h")
+		_text(Vector2(rr.position.x + 12, ry + 15.5), str(labels[row]), S_SM, UI_GOLD if sel else C_MUT)
+		var cx := rr.position.x + 200.0
 		var name: String = game.look_name(row)
-		_text(Vector2(cx - 50, ry + 13), name, S_SM, C_TXT, HORIZONTAL_ALIGNMENT_CENTER, 100)
+		_text(Vector2(cx - 60, ry + 15.5), name, S_SM + 1, C_TXT, HORIZONTAL_ALIGNMENT_CENTER, 120)
 		if row > 0 and row < 5:
 			var pal: Array = cols[row]
-			var sc: Color = pal[int(game.look[int(cidx[row])])]
-			draw_rect(Rect2(cx + 56, ry + 4, 18, 11), Color(0, 0, 0, 0.6))
-			draw_rect(Rect2(cx + 57, ry + 5, 16, 9), sc)
+			var swc: Color = pal[int(game.look[int(cidx[row])])]
+			draw_circle(Vector2(rr.end.x - 46, ry + 12), 6.5, Color(0, 0, 0, 0.5))
+			draw_circle(Vector2(rr.end.x - 46, ry + 12), 5.5, swc)
+			draw_arc(Vector2(rr.end.x - 46, ry + 12), 6.5, 0.0, TAU, 20, Color(1, 1, 1, 0.35), 1.0, true)
 		for side in 2:
-			var bc := Vector2(cx + (-62.0 if side == 0 else 88.0 if (row > 0 and row < 5) else 62.0), ry + 9.5)
+			var bc := Vector2((cx - 74.0) if side == 0 else (cx + 74.0), ry + 12.0)
 			_hit(Rect2(bc - Vector2(9, 9), Vector2(18, 18)), "look_prev" if side == 0 else "look_next", row)
 			var on := _is_hover("look_prev" if side == 0 else "look_next", row)
-			draw_circle(bc, 8.0, C_ACC if on else Color(0.196, 0.216, 0.320, 0.95))
+			if on:
+				_grad_rr(Rect2(bc - Vector2(8, 8), Vector2(16, 16)), 8.0, UI_GOLD, UI_GOLD2)
+			else:
+				_grad_rr(Rect2(bc - Vector2(8, 8), Vector2(16, 16)), 8.0, Color(1, 1, 1, 0.12), Color(1, 1, 1, 0.05))
+				_rim_rr(Rect2(bc - Vector2(8, 8), Vector2(16, 16)), 8.0, Color(1, 1, 1, 0.15))
 			var dir := -1.0 if side == 0 else 1.0
 			draw_colored_polygon(PackedVector2Array([bc + Vector2(3 * dir, 0), bc + Vector2(-2 * dir, -3.5), bc + Vector2(-2 * dir, 3.5)]),
-					C_INK if on else C_TXT)
-	var okr := Rect2(r.position.x + r.size.x * 0.5 - 40, r.position.y + 302, 80, 17)
-	_hit(okr, "look_ok")
-	_box(okr, "pill" if _is_hover("look_ok", 0) else "chip")
-	_text(Vector2(okr.position.x, okr.position.y + 12), "Fertig", S_SM, C_INK if _is_hover("look_ok", 0) else C_TXT,
-			HORIZONTAL_ALIGNMENT_CENTER, okr.size.x)
-	_footer(r, "W S Zeile   A D ändern   Enter fertig   Q R Tabs")
+					Color("3a2208") if on else C_TXT)
+	var okr := Rect2(lc.end.x - 96, lc.end.y - 26, 88, 19)
+	_btn2(okr, "Fertig", true, "look_ok")
+	_hint_row(r.position.x + r.size.x * 0.5, r.end.y - 11.0, [["W/S", "Zeile"], ["A/D", "ändern"], ["Enter", "fertig"], ["Q/R", "Reiter"]])
 
 
 var _emote_tex: Texture2D
@@ -4667,7 +4811,7 @@ func _draw_achievements() -> void:
 			if hv:
 				sel = i
 				sel_cell = cell
-				draw_style_box(_gbox("g_sel", Color(0.32, 0.4, 0.9, 0.16), Color(0.28, 0.36, 0.82, 0.75), 4, 0), cell)
+				draw_style_box(_gbox("g_sel", Color(0.85, 0.55, 0.2, 0.16), Color(0.72, 0.42, 0.14, 0.75), 4, 0), cell)
 			var v: int = mini(game.ach_value(str(a[3])), int(a[4]))
 			var tier := _ach_tier(int(a[5]))
 			_ach_badge(Vector2(cx + cw * 0.5, cy + 14.0), 11.0 if not hv else 12.0, str(a[0]), tier, ok, float(v) / float(a[4]), float(i) * 0.37)
@@ -4684,7 +4828,7 @@ func _draw_achievements() -> void:
 		if enabled:
 			_hit(Rect2(ac - Vector2(11, 11), Vector2(22, 22)), hk)
 		var hv2: bool = _is_hover(hk, 0) and enabled
-		draw_circle(ac, 8.0, BK_TITLE if hv2 else Color(0.3, 0.36, 0.7, 0.28 if enabled else 0.1))
+		draw_circle(ac, 8.0, BK_TITLE if hv2 else Color(0.55, 0.35, 0.18, 0.25 if enabled else 0.1))
 		var dr := -1.0 if side == 0 else 1.0
 		draw_colored_polygon(PackedVector2Array([ac + Vector2(3 * dr, 0), ac + Vector2(-2 * dr, -3.5), ac + Vector2(-2 * dr, 3.5)]),
 				Color(1, 1, 1) if hv2 else (BK_INK if enabled else BK_MUT))
@@ -4742,7 +4886,7 @@ func _draw_title() -> void:
 	_title_atmo(tt, a)
 	if game.title_page == "slots":
 		draw_rect(Rect2(0, 0, VW, VH), Color(0.02, 0.03, 0.07, 0.25))
-		_light = true
+		_light = false
 		_draw_slots(tt)
 		_light = false
 		return
@@ -4768,9 +4912,12 @@ func _draw_title() -> void:
 	var sw := _tw(sub, S_SM) + 30.0
 	var rb := Rect2(VW * 0.5 - sw * 0.5, y0 - 2.0, sw, 15.0)
 	if a > 0.6:
-		draw_rect(Rect2(rb.position + Vector2(2, 3), rb.size), Color(0, 0, 0, 0.25))
-		draw_style_box(_gbox("t_sub2", Color(0.99, 0.95, 0.85, 0.96), Color(0.45, 0.3, 0.18, 0.85), 7, 0), rb)
-		_text(Vector2(0, y0 + 9.0), sub, S_SM, Color(0.45, 0.28, 0.14), HORIZONTAL_ALIGNMENT_CENTER, VW)
+		_light = false
+		_grad_rr(Rect2(rb.position + Vector2(0, 2), rb.size), 7.5, Color(0, 0, 0, 0.35), Color(0, 0, 0, 0.35))
+		_grad_rr(rb, 7.5, Color(0.17, 0.12, 0.26, 0.92), Color(0.09, 0.06, 0.14, 0.92))
+		_rim_rr(rb, 7.5, Color(1.0, 0.8, 0.45, 0.6))
+		_text(Vector2(0, y0 + 9.0), sub, S_SM, UI_GOLD, HORIZONTAL_ALIGNMENT_CENTER, VW)
+		_light = true
 	# Knöpfe als Papier-Schilder
 	var items: Array = game.title_items()
 	var by := 178.0
@@ -4781,7 +4928,7 @@ func _draw_title() -> void:
 		var r := Rect2(VW * 0.5 - 100.0, by + i * 34.0 + slide, 200.0, 27.0)
 		var sel: bool = i == game.title_sel
 		_hit(r, "title", i)
-		_paper_button(r, sel, d, str(it[1]))
+		_title_btn(r, sel or _is_hover("title", i), d, str(it[1]), i)
 	_light = false
 	# Fußzeile
 	_hint_row(VW * 0.5, VH - 12.0, [["W/S", "wählen"], ["E", "bestätigen"], ["Maus", "klicken"]])
@@ -4828,10 +4975,35 @@ func _title_atmo(tt: float, a: float) -> void:
 
 ## Bucheinband ohne Ecken-Beschläge: blaues Leinen, abgerundet, dunkle Kante und feine Goldlinie
 func _cover(r: Rect2, a: float = 1.0) -> void:
-	draw_style_box(_gbox("cov_out", Color(0.17, 0.2, 0.36, 1.0), Color(0.09, 0.1, 0.2, 1.0), 9, 0), r)
-	draw_style_box(_gbox("cov_in", Color(0.25, 0.3, 0.52, 1.0), Color(0, 0, 0, 0), 7, 0), r.grow(-2.0))
-	draw_rect(Rect2(r.position.x + 8, r.position.y + 2, r.size.x - 16, 1), Color(1, 1, 1, 0.12 * a))
-	draw_style_box(_gbox("cov_gold", Color(0, 0, 0, 0), Color(0.85, 0.68, 0.36, 0.55), 6, 0), r.grow(-4.0))
+	# Ledereinband: dunkles Rotbraun mit Verlauf, Prägerand, Steppnaht und goldenen Eckbeschlägen
+	_grad_rr(r, 10.0, Color(0.42, 0.17, 0.12, a), Color(0.24, 0.09, 0.07, a))
+	_rim_rr(r, 10.0, Color(0.1, 0.03, 0.02, 0.9 * a), 1.0)
+	for k in 3:
+		draw_circle(r.position + Vector2(r.size.x * 0.3, 20), 120.0 - k * 30.0, Color(1.0, 0.7, 0.45, 0.015 * a))
+	var st := r.grow(-5.0)
+	var per := (st.size.x + st.size.y) * 2.0
+	var n := int(per / 6.0)
+	for i in n:
+		var d := float(i) * 6.0
+		var p0 := st.position
+		if d < st.size.x:
+			p0 += Vector2(d, 0)
+		elif d < st.size.x + st.size.y:
+			p0 += Vector2(st.size.x, d - st.size.x)
+		elif d < st.size.x * 2.0 + st.size.y:
+			p0 += Vector2(st.size.x - (d - st.size.x - st.size.y), st.size.y)
+		else:
+			p0 += Vector2(0, st.size.y - (d - st.size.x * 2.0 - st.size.y))
+		draw_rect(Rect2(p0 - Vector2(1, 0.5), Vector2(2.5, 1)), Color(0.95, 0.75, 0.45, 0.45 * a))
+	_rim_rr(r.grow(-3.0), 8.0, Color(0.85, 0.62, 0.3, 0.55 * a), 1.0)
+	draw_line(Vector2(r.position.x + 12, r.position.y + 1.5), Vector2(r.end.x - 12, r.position.y + 1.5), Color(1, 0.85, 0.7, 0.2 * a), 1.0)
+	for cp in [[r.position, Vector2(1, 1)], [Vector2(r.end.x, r.position.y), Vector2(-1, 1)], [Vector2(r.position.x, r.end.y), Vector2(1, -1)], [r.end, Vector2(-1, -1)]]:
+		var c: Vector2 = cp[0]
+		var dv: Vector2 = cp[1]
+		var tri := PackedVector2Array([c + Vector2(2, 2) * dv, c + Vector2(16, 2) * dv, c + Vector2(2, 16) * dv])
+		draw_colored_polygon(tri, Color(0.85, 0.66, 0.32, a))
+		draw_polyline(PackedVector2Array([c + Vector2(16, 2) * dv, c + Vector2(2, 16) * dv]), Color(0.55, 0.38, 0.15, a), 1.0, true)
+		draw_circle(c + Vector2(6, 6) * dv, 1.6, Color(1.0, 0.92, 0.65, a))
 
 
 ## Papierkarte im Buch-Stil (Einband + Seite)
@@ -4902,8 +5074,10 @@ var _slot_tex: Dictionary = {}
 func _draw_slots(tt: float) -> void:
 	var st: float = game.slot_t
 	var hr := Rect2(VW * 0.5 - 110, 44, 220, 30)
-	_paper_card(hr)
-	_text(Vector2(0, 65), "Speicherplatz wählen", S_LG + 2, BK_TITLE, HORIZONTAL_ALIGNMENT_CENTER, VW)
+	_grad_rr(Rect2(hr.position + Vector2(0, 3), hr.size), 12.0, Color(0, 0, 0, 0.4), Color(0, 0, 0, 0.4))
+	_grad_rr(hr, 12.0, Color(0.18, 0.13, 0.27, 0.94), Color(0.09, 0.06, 0.14, 0.94))
+	_rim_rr(hr, 12.0, UI_RIM)
+	_text(Vector2(0, 65), "Speicherplatz wählen", S_LG + 2, UI_GOLD, HORIZONTAL_ALIGNMENT_CENTER, VW)
 	var cw := 170.0
 	var gap := 14.0
 	var x0 := (VW - (cw * 3.0 + gap * 2.0)) * 0.5
@@ -4914,20 +5088,24 @@ func _draw_slots(tt: float) -> void:
 		var lift := -4.0 if sel else 0.0
 		var r := Rect2(x0 + n * (cw + gap), 84.0 + (1.0 - d) * 40.0 + lift, cw, 196.0)
 		_hit(r, "title", n)
-		_paper_card(r)
+		for k in 4:
+			var gsh := r.grow(2.0 + k * 2.0)
+			gsh.position.y += 4.0
+			draw_style_box(_gbox("slt_sh", Color(0, 0, 0, 0.08), Color(0, 0, 0, 0), 14, 0), gsh)
+		_grad_rr(r, 12.0, Color(UI_TOP.r, UI_TOP.g, UI_TOP.b, 0.95), Color(UI_BOT.r, UI_BOT.g, UI_BOT.b, 0.96))
+		_rim_rr(r, 12.0, UI_GOLD if sel else Color(1.0, 0.8, 0.45, 0.4), 1.5 if sel else 1.0)
 		if sel:
 			var gl := 0.5 + 0.5 * sin(_t * 3.0)
-			for k in 4:
-				draw_rect(r.grow(1.0 + k * 1.2), Color(1.0, 0.8, 0.45, (0.2 - k * 0.045) * (0.6 + 0.4 * gl)), false, 1.0)
-			_edge_runner(r, 1.0, Color(1.0, 0.9, 0.62, 1.0))
+			for k in 3:
+				_rim_rr(r.grow(1.5 + k * 1.2), 13.0 + k, Color(1.0, 0.8, 0.45, (0.22 - k * 0.06) * (0.6 + 0.4 * gl)))
 		_text(Vector2(r.position.x, r.position.y + 22), "Platz %d" % (n + 1), S_SM, C_MUT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		var c := Vector2(r.position.x + r.size.x * 0.5, r.position.y + 66)
 		if info.is_empty():
 			# leer: pulsierendes Plus
 			var pl := 0.8 + 0.2 * sin(_t * 3.0 + n)
-			draw_arc(c, 22.0 * pl, 0.0, TAU, 32, Color(0.66, 0.45, 0.15, 0.7), 1.5, true)
-			draw_rect(Rect2(c.x - 8, c.y - 1, 16, 2), BK_INK)
-			draw_rect(Rect2(c.x - 1, c.y - 8, 2, 16), BK_INK)
+			draw_arc(c, 22.0 * pl, 0.0, TAU, 32, Color(1.0, 0.8, 0.45, 0.7), 1.5, true)
+			draw_rect(Rect2(c.x - 8, c.y - 1, 16, 2), UI_GOLD)
+			draw_rect(Rect2(c.x - 1, c.y - 8, 2, 16), UI_GOLD)
 			_text(Vector2(r.position.x, r.position.y + 112), "Neues Spiel", S_MD, C_ACC if sel else C_TXT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 			_text(Vector2(r.position.x, r.position.y + 128), "freier Platz", S_XS, C_MUT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 			continue
@@ -4963,15 +5141,15 @@ func _draw_slots(tt: float) -> void:
 		var conf: bool = game.slot_del == n
 		var dh := _is_hover("tdel", n)
 		draw_texture_rect(_u3("ring_h" if dh or conf else "ring"), dr, false, Color(1, 0.5, 0.55, 1.0) if conf else Color(1, 1, 1, 0.8))
-		draw_line(dr.get_center() + Vector2(-3, -3), dr.get_center() + Vector2(3, 3), BK_INK, 1.2)
-		draw_line(dr.get_center() + Vector2(3, -3), dr.get_center() + Vector2(-3, 3), BK_INK, 1.2)
+		draw_line(dr.get_center() + Vector2(-3, -3), dr.get_center() + Vector2(3, 3), C_TXT, 1.2)
+		draw_line(dr.get_center() + Vector2(3, -3), dr.get_center() + Vector2(-3, 3), C_TXT, 1.2)
 		if conf:
 			_text(Vector2(r.position.x, r.end.y - 8), "Nochmal klicken = löschen", S_XS, C_BAD, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		elif sel:
 			_text(Vector2(r.position.x, r.end.y - 8), "Klick zum Spielen", S_XS, C_ACC, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	var br := Rect2(VW * 0.5 - 60, VH - 58, 120, 22)
 	_hit(br, "title", game.SLOTS)
-	_paper_button(br, game.title_sel == game.SLOTS, 1.0, "Zurück")
+	_title_btn(br, game.title_sel == game.SLOTS or _is_hover("title", game.SLOTS), 1.0, "Zurück", 9)
 	_hint_row(VW * 0.5, VH - 12.0, [["A/D", "wählen"], ["E", "spielen"], ["X", "löschen"], ["Esc", "zurück"]])
 
 
@@ -5205,7 +5383,7 @@ func _mon_cell(e: Dictionary, c: Vector2, selected: bool, i: int) -> void:
 	if locked:
 		bg = Color(0.62, 0.56, 0.6) if boss else Color(0.56, 0.58, 0.68)
 	if selected or hov:
-		draw_circle(c, r + 2.5, Color(0.32, 0.4, 0.9, 0.35 if selected else 0.18))
+		draw_circle(c, r + 2.5, Color(0.85, 0.55, 0.2, 0.35 if selected else 0.18))
 	draw_circle(c, r, bg)
 	draw_circle(c + Vector2(-2, -3), r * 0.55, Color(1, 1, 1, 0.06))
 	var ic: String = str(e["icon"])
@@ -5220,7 +5398,7 @@ func _mon_cell(e: Dictionary, c: Vector2, selected: bool, i: int) -> void:
 	if tamed:
 		draw_arc(c, r + 1.6, 0.0, TAU, 24, Color(1.0, 0.9, 0.5, 0.45), 1.0, true)
 	if selected:
-		draw_arc(c, r + 3.0, -PI * 0.5 + _t * 2.0, PI * 1.0 + _t * 2.0, 16, Color(0.3, 0.38, 0.9, 0.9), 1.0, true)
+		draw_arc(c, r + 3.0, -PI * 0.5 + _t * 2.0, PI * 1.0 + _t * 2.0, 16, Color(0.75, 0.42, 0.12, 0.9), 1.0, true)
 
 
 func _paw(c: Vector2, s: float, col: Color) -> void:
@@ -5250,3 +5428,334 @@ func _draw_wild_weapon(t0: Rect2) -> void:
 		var lab := "%s · Schaden %d%s" % [str(wd["name"]), int(game.weapon_dmg(game.weapon)), "  -  Monster! Angriff: E / Klick" if danger else "  -  X oder Klick: wechseln"]
 		var lw := _tw(lab, S_XS + 1) + 16.0
 		_hb_label(Rect2(clampf(r.get_center().x - lw * 0.5, 4.0, VW - lw - 4.0), r.position.y - 30.0, lw, 13.0), lab)
+
+
+# =====================================================================
+# Designsystem "Abendgold": Nachtglas-Fenster mit Goldkante, Karten, Reiter mit Symbolen
+# =====================================================================
+const UI_TOP := Color("2c2244")
+const UI_BOT := Color("150f20")
+const UI_RIM := Color(1.0, 0.8, 0.45, 0.6)
+const UI_CARD := Color(0.06, 0.04, 0.1, 0.5)
+const UI_LINE := Color(1, 1, 1, 0.08)
+const UI_GOLD := Color("ffd27a")
+const UI_GOLD2 := Color("e9962f")
+const UI_DIM := Color("8a7ea6")
+const TAB_ICONS := {"inventory": "rpg_cargo_bag", "held": "rpg_swords", "guide": "rpg_feather", "look": "rpg_healing_magic"}
+const TAB_NAMES := {"inventory": "Inventar", "held": "Held", "guide": "Guide", "look": "Aussehen"}
+
+var _rr_cache := {}
+var _tab_px := -1.0
+var _tab_pw := 0.0
+
+
+## Abgerundetes Rechteck als Punktliste (für Verläufe mit draw_polygon)
+func _rr_pts(r: Rect2, rad: float) -> PackedVector2Array:
+	var key := "%d,%d,%d,%d,%d" % [int(r.position.x * 2), int(r.position.y * 2), int(r.size.x * 2), int(r.size.y * 2), int(rad * 2)]
+	if _rr_cache.has(key):
+		return _rr_cache[key]
+	var pts := PackedVector2Array()
+	rad = minf(rad, minf(r.size.x, r.size.y) * 0.5)
+	var cs := [[r.position + Vector2(rad, rad), PI], [Vector2(r.end.x - rad, r.position.y + rad), PI * 1.5],
+		[r.end - Vector2(rad, rad), 0.0], [Vector2(r.position.x + rad, r.end.y - rad), PI * 0.5]]
+	for c in cs:
+		for k in 7:
+			var a: float = float(c[1]) + PI * 0.5 * float(k) / 6.0
+			pts.append((c[0] as Vector2) + Vector2(cos(a), sin(a)) * rad)
+	if _rr_cache.size() > 400:
+		_rr_cache.clear()
+	_rr_cache[key] = pts
+	return pts
+
+
+## Fläche mit senkrechtem Verlauf
+func _grad_rr(r: Rect2, rad: float, top: Color, bot: Color) -> void:
+	var pts := _rr_pts(r, rad)
+	var cols := PackedColorArray()
+	for p in pts:
+		cols.append(top.lerp(bot, clampf((p.y - r.position.y) / maxf(1.0, r.size.y), 0.0, 1.0)))
+	draw_polygon(pts, cols)
+
+
+func _rim_rr(r: Rect2, rad: float, c: Color, w: float = 1.0) -> void:
+	var pts := _rr_pts(r, rad)
+	pts.append(pts[0])
+	draw_polyline(pts, c, w, true)
+
+
+## Hintergrund hinter Menüs: Spiel verschwimmt, wird dunkler, weicher Rand
+func _scrim(a: float) -> void:
+	blur_rect(Rect2(0, 0, VW, VH), 5.0 * a)
+	draw_rect(Rect2(0, 0, VW, VH), Color(0.05, 0.03, 0.09, 0.5 * a))
+	for k in 10:
+		var e := float(k) / 10.0
+		var al := 0.06 * (1.0 - e) * a
+		draw_rect(Rect2(0, 0, VW, 6.0 + k * 3.0), Color(0, 0, 0, al))
+		draw_rect(Rect2(0, VH - 6.0 - k * 3.0, VW, 6.0 + k * 3.0), Color(0, 0, 0, al * 1.4))
+		draw_rect(Rect2(0, 0, 8.0 + k * 4.0, VH), Color(0, 0, 0, al))
+		draw_rect(Rect2(VW - 8.0 - k * 4.0, 0, 8.0 + k * 4.0, VH), Color(0, 0, 0, al))
+
+
+## Großes Fenster: Schatten, Glasverlauf, Goldkante, Kopfzeile mit Symbol, Titel, Münzen und Schließen
+func _shell(r: Rect2, title: String, sub: String = "", icon: String = "", coins: bool = true, compact: bool = false) -> void:
+	for k in 6:
+		var g := r.grow(2.0 + k * 2.5)
+		g.position.y += 4.0
+		draw_style_box(_gbox("shl_sh", Color(0, 0, 0, 0.07), Color(0, 0, 0, 0), 16, 0), g)
+	blur_rect(r, 6.0)
+	_grad_rr(r, 12.0, Color(UI_TOP.r, UI_TOP.g, UI_TOP.b, 0.96), Color(UI_BOT.r, UI_BOT.g, UI_BOT.b, 0.97))
+	# warmer Lichtschein oben links
+	for k in 6:
+		draw_circle(r.position + Vector2(70, 10), 90.0 - k * 14.0, Color(1.0, 0.75, 0.4, 0.012))
+	_rim_rr(r, 12.0, Color(0, 0, 0, 0.6), 1.0)
+	_rim_rr(r.grow(-1.0), 11.0, UI_RIM, 1.0)
+	_rim_rr(r.grow(-2.5), 9.5, Color(1, 0.9, 0.7, 0.07), 1.0)
+	# Glanz an der Oberkante
+	draw_line(Vector2(r.position.x + 16, r.position.y + 1.5), Vector2(r.end.x - 16, r.position.y + 1.5), Color(1, 0.95, 0.8, 0.35), 1.0)
+	# goldener Staub, der langsam aufsteigt
+	for k in 10:
+		var ph := fmod(_t * 0.05 + k * 0.1, 1.0)
+		var px := r.position.x + 20.0 + fmod(k * 131.7, r.size.x - 40.0) + sin(_t * 0.7 + k) * 6.0
+		var py := r.end.y - 12.0 - ph * (r.size.y - 24.0)
+		draw_circle(Vector2(px, py), 0.9, Color(1.0, 0.85, 0.5, 0.22 * sin(ph * PI)))
+	# Eckzier
+	for cp in [r.position + Vector2(7, 7), Vector2(r.end.x - 7, r.position.y + 7), Vector2(r.position.x + 7, r.end.y - 7), r.end - Vector2(7, 7)]:
+		var c: Vector2 = cp
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -2.5), c + Vector2(2.5, 0), c + Vector2(0, 2.5), c + Vector2(-2.5, 0)]), Color(UI_GOLD.r, UI_GOLD.g, UI_GOLD.b, 0.7))
+	var tx := r.position.x + 18.0
+	var hy := 21.0 if compact else 25.0
+	if icon != "":
+		var mc := r.position + Vector2(28, hy)
+		draw_circle(mc + Vector2(0, 1.5), 12.5, Color(0, 0, 0, 0.35))
+		var mpts := PackedVector2Array()
+		var mcols := PackedColorArray()
+		for k in 24:
+			var a := TAU * k / 24.0
+			mpts.append(mc + Vector2(cos(a), sin(a)) * 12.0)
+			mcols.append(UI_GOLD.lerp(UI_GOLD2, 0.5 + 0.5 * sin(a)))
+		draw_polygon(mpts, mcols)
+		draw_circle(mc, 10.0, Color("3a2a1a"))
+		draw_arc(mc, 10.0, PI * 1.1, PI * 1.9, 10, Color(1, 1, 1, 0.25), 1.0, true)
+		draw_texture_rect(_u3(icon), Rect2(mc - Vector2(6.5, 6.5), Vector2(13, 13)), false, UI_GOLD)
+		tx = r.position.x + 48.0
+	_text(Vector2(tx, r.position.y + (24.0 if sub != "" else hy + 4.0)), title, S_LG + 3, C_TXT)
+	if sub != "":
+		_text(Vector2(tx, r.position.y + 36.0), sub, S_XS, UI_DIM)
+	# Trennlinie mit Goldverlauf
+	var ly := r.position.y + (37.0 if compact else 46.0)
+	var steps := 30
+	for k in steps:
+		var e := 1.0 - absf((float(k) + 0.5) / float(steps) - 0.5) * 2.0
+		draw_rect(Rect2(r.position.x + 14 + (r.size.x - 28) * float(k) / steps, ly, (r.size.x - 28) / steps + 0.5, 1), Color(UI_GOLD.r, UI_GOLD.g, UI_GOLD.b, 0.05 + 0.4 * e))
+	var right := r.end.x - 34.0
+	if coins:
+		right -= _coin_chip(Vector2(right, r.position.y + hy), int(game.coins)) + 6.0
+	_close_btn(Vector2(r.end.x - 20.0, r.position.y + hy))
+
+
+## Münz-Plakette rechtsbündig an p (gibt Breite zurück)
+func _coin_chip(p: Vector2, n: int) -> float:
+	var s := _fmt_num(n)
+	var w := _tw(s, S_SM) + 26.0
+	var cr := Rect2(p.x - w, p.y - 8.0, w, 16.0)
+	_grad_rr(cr, 8.0, Color(0, 0, 0, 0.45), Color(0, 0, 0, 0.3))
+	_rim_rr(cr, 8.0, Color(1.0, 0.8, 0.45, 0.35))
+	draw_circle(Vector2(cr.position.x + 9, p.y), 5.5, UI_GOLD2)
+	draw_circle(Vector2(cr.position.x + 9, p.y - 0.5), 4.6, UI_GOLD)
+	draw_circle(Vector2(cr.position.x + 8, p.y - 2), 1.4, Color(1, 1, 1, 0.7))
+	_text(Vector2(cr.position.x + 18, p.y + 3.5), s, S_SM, C_TXT)
+	return w
+
+
+func _fmt_num(n: int) -> String:
+	var s := str(absi(n))
+	var out := ""
+	while s.length() > 3:
+		out = "." + s.substr(s.length() - 3) + out
+		s = s.substr(0, s.length() - 3)
+	return ("-" if n < 0 else "") + s + out
+
+
+## Karte im Fenster (dunkler, feine Kante), optional mit kleiner Überschrift
+func _card(r: Rect2, cap: String = "", hl: bool = false) -> void:
+	_grad_rr(r, 8.0, Color(0.02, 0.01, 0.05, 0.42), Color(0.02, 0.01, 0.05, 0.28))
+	_rim_rr(r, 8.0, Color(1.0, 0.8, 0.45, 0.35) if hl else UI_LINE)
+	draw_line(Vector2(r.position.x + 8, r.end.y - 0.5), Vector2(r.end.x - 8, r.end.y - 0.5), Color(1, 1, 1, 0.05), 1.0)
+	if cap != "":
+		_text(Vector2(r.position.x + 9, r.position.y + 11), cap.to_upper(), S_XS - 1, UI_DIM)
+
+
+## Fach für Gegenstände: Mulde mit Innenschatten; Maus = helle Kante, gewählt = Goldrahmen mit Schein
+func _slot2(r: Rect2, sel: bool, hv: bool, rar: Color = Color(0, 0, 0, 0)) -> void:
+	if sel:
+		var pul := 0.5 + 0.5 * sin(_t * 4.0)
+		for k in 3:
+			_rim_rr(r.grow(1.5 + k), 7.0 + k, Color(1.0, 0.78, 0.35, (0.28 - k * 0.08) * (0.6 + 0.4 * pul)), 1.0)
+		_grad_rr(r, 6.0, Color(0.42, 0.29, 0.1, 0.65), Color(0.2, 0.12, 0.05, 0.7))
+	else:
+		_grad_rr(r, 6.0, Color(0.0, 0.0, 0.02, 0.5) if not hv else Color(0.18, 0.13, 0.22, 0.75), Color(0.08, 0.06, 0.12, 0.45) if not hv else Color(0.12, 0.09, 0.16, 0.7))
+	draw_line(Vector2(r.position.x + 5, r.position.y + 1.5), Vector2(r.end.x - 5, r.position.y + 1.5), Color(0, 0, 0, 0.35), 1.0)
+	if rar.a > 0.0:
+		draw_line(Vector2(r.position.x + 5, r.end.y - 1.5), Vector2(r.end.x - 5, r.end.y - 1.5), Color(rar.r, rar.g, rar.b, 0.9), 2.0)
+		_rim_rr(r, 6.0, Color(rar.r, rar.g, rar.b, 0.45))
+	_rim_rr(r, 6.0, UI_GOLD if sel else (Color(1.0, 0.88, 0.65, 0.55) if hv else Color(1, 1, 1, 0.09)), 1.2 if sel else 1.0)
+
+
+## Zahl unten rechts im Fach
+func _badge(br: Vector2, s: String, col: Color = C_TXT) -> void:
+	var w := _tw(s, S_XS - 1) + 6.0
+	var r := Rect2(br.x - w, br.y - 8.0, w, 8.5)
+	_grad_rr(r, 4.0, Color(0, 0, 0, 0.75), Color(0, 0, 0, 0.6))
+	_text(Vector2(r.position.x, r.position.y + 7.0), s, S_XS - 1, col, HORIZONTAL_ALIGNMENT_CENTER, w)
+
+
+## Plakette (Kategorie, Seltenheit)
+func _tag(p: Vector2, s: String, col: Color) -> float:
+	var w := _tw(s, S_XS) + 10.0
+	var r := Rect2(p.x, p.y - 8.0, w, 11.0)
+	_grad_rr(r, 5.5, Color(col.r, col.g, col.b, 0.28), Color(col.r, col.g, col.b, 0.16))
+	_rim_rr(r, 5.5, Color(col.r, col.g, col.b, 0.6))
+	_text(Vector2(r.position.x, r.position.y + 8.5), s, S_XS, col.lightened(0.35), HORIZONTAL_ALIGNMENT_CENTER, w)
+	return w
+
+
+## Knopf: gold (Hauptaktion) oder Glas
+func _btn2(r: Rect2, label: String, primary: bool, t: String, i: int = 0, on: bool = true) -> void:
+	_hit(r, t, i)
+	var hv := _is_hover(t, i) and on
+	if primary and on:
+		_grad_rr(r.grow(0.5), 7.0, Color(0, 0, 0, 0.0), Color(0, 0, 0, 0.0))
+		_grad_rr(Rect2(r.position + Vector2(0, 1.5), r.size), 7.0, Color(0, 0, 0, 0.35), Color(0, 0, 0, 0.35))
+		_grad_rr(r, 7.0, UI_GOLD.lightened(0.15 if hv else 0.0), UI_GOLD2)
+		draw_line(Vector2(r.position.x + 6, r.position.y + 1.5), Vector2(r.end.x - 6, r.position.y + 1.5), Color(1, 1, 1, 0.55), 1.0)
+		_text(Vector2(r.position.x, r.position.y + r.size.y * 0.5 + 3.5), label, S_SM + 1, Color("3a2208"), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	else:
+		_grad_rr(r, 7.0, Color(1, 1, 1, 0.12 if hv else 0.07), Color(1, 1, 1, 0.04))
+		_rim_rr(r, 7.0, Color(1.0, 0.85, 0.6, 0.6 if hv else 0.22))
+		_text(Vector2(r.position.x, r.position.y + r.size.y * 0.5 + 3.5), label, S_SM + 1, (UI_GOLD if hv else C_TXT) if on else UI_DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+
+
+## Reiterleiste oben in der Mitte: Inventar, Held, Guide, Aussehen (mit Symbolen und Q/R)
+func _tabbar(current: String) -> void:
+	var ws: Array = []
+	var tot := 0.0
+	for id in game.TABS:
+		var w := _tw(str(TAB_NAMES[id]), S_SM) + 30.0
+		ws.append(w)
+		tot += w
+	var h := 18.0
+	var bar := Rect2((VW - tot) * 0.5 - 4.0, 4.0, tot + 8.0, h + 6.0)
+	_grad_rr(bar, 12.0, Color(0.08, 0.05, 0.13, 0.9), Color(0.05, 0.03, 0.08, 0.9))
+	_rim_rr(bar, 12.0, Color(1.0, 0.8, 0.45, 0.4))
+	var x := bar.position.x + 4.0
+	# goldene Pille gleitet zum aktiven Reiter
+	var ax := bar.position.x + 4.0
+	var aw := 0.0
+	for i0 in game.TABS.size():
+		if str(game.TABS[i0]) == current:
+			aw = float(ws[i0])
+			break
+		ax += float(ws[i0])
+	if _tab_px < 0.0:
+		_tab_px = ax
+		_tab_pw = aw
+	_tab_px = lerpf(_tab_px, ax, minf(1.0, _dt * 14.0))
+	_tab_pw = lerpf(_tab_pw, aw, minf(1.0, _dt * 14.0))
+	var pill := Rect2(_tab_px, bar.position.y + 3.0, _tab_pw, h)
+	_grad_rr(pill, 9.0, UI_GOLD, UI_GOLD2)
+	draw_line(Vector2(pill.position.x + 6, pill.position.y + 1.5), Vector2(pill.end.x - 6, pill.position.y + 1.5), Color(1, 1, 1, 0.5), 1.0)
+	for i in game.TABS.size():
+		var id: String = game.TABS[i]
+		var rr := Rect2(x, bar.position.y + 3.0, float(ws[i]), h)
+		_hit(rr, "tab", i)
+		var on: bool = id == current and absf(_tab_px - rr.position.x) < 8.0
+		var hv := _is_hover("tab", i)
+		if on:
+			pass
+		elif hv and id != current:
+			_grad_rr(rr, 9.0, Color(1, 1, 1, 0.12), Color(1, 1, 1, 0.05))
+		var ic := Color("3a2208") if on else (UI_GOLD if hv else UI_DIM)
+		draw_texture_rect(_u3(str(TAB_ICONS[id])), Rect2(rr.position.x + 8, rr.position.y + 4, 10, 10), false, ic)
+		_text(Vector2(rr.position.x + 21, rr.position.y + 12.5), str(TAB_NAMES[id]), S_SM, ic if on else (C_TXT if hv else Color(C_TXT.r, C_TXT.g, C_TXT.b, 0.8)))
+		x += float(ws[i])
+	var qk := "LB" if game.pad_mode else "Q"
+	var rk := "RB" if game.pad_mode else "R"
+	_keycap(Vector2(bar.position.x - 18.0, bar.position.y + 15.5), qk)
+	_keycap(Vector2(bar.end.x + 5.0, bar.position.y + 15.5), rk)
+
+
+## Leiste mit Fortschritt (z. B. Erfahrung)
+func _meter(r: Rect2, f: float, col: Color) -> void:
+	_grad_rr(r, r.size.y * 0.5, Color(0, 0, 0, 0.55), Color(0, 0, 0, 0.4))
+	if f > 0.0:
+		var fr := Rect2(r.position, Vector2(maxf(r.size.y, r.size.x * clampf(f, 0.0, 1.0)), r.size.y))
+		_grad_rr(fr, r.size.y * 0.5, col.lightened(0.25), col.darkened(0.1))
+		draw_line(Vector2(fr.position.x + 3, fr.position.y + 1), Vector2(fr.end.x - 3, fr.position.y + 1), Color(1, 1, 1, 0.4), 1.0)
+	_rim_rr(r, r.size.y * 0.5, Color(1, 1, 1, 0.1))
+
+
+
+## Kästen im Menü (Abendgold): ersetzt die alten Glas-/Texturkästen
+func _box2(r: Rect2, kind: String) -> bool:
+	match kind:
+		"page":
+			for k in 5:
+				var g := r.grow(2.0 + k * 2.5)
+				g.position.y += 4.0
+				draw_style_box(_gbox("shl_sh", Color(0, 0, 0, 0.07), Color(0, 0, 0, 0), 16, 0), g)
+			blur_rect(r, 6.0)
+			_grad_rr(r, 12.0, Color(UI_TOP.r, UI_TOP.g, UI_TOP.b, 0.96), Color(UI_BOT.r, UI_BOT.g, UI_BOT.b, 0.97))
+			_rim_rr(r, 12.0, Color(0, 0, 0, 0.6))
+			_rim_rr(r.grow(-1.0), 11.0, UI_RIM)
+			draw_line(Vector2(r.position.x + 16, r.position.y + 1.5), Vector2(r.end.x - 16, r.position.y + 1.5), Color(1, 0.95, 0.8, 0.35), 1.0)
+		"panel", "inset":
+			_card(r)
+		"slot":
+			_slot2(r, false, false)
+		"sel":
+			_slot2(r, true, false)
+		"chip":
+			_grad_rr(r, minf(7.0, r.size.y * 0.5), Color(1, 1, 1, 0.08), Color(1, 1, 1, 0.03))
+			_rim_rr(r, minf(7.0, r.size.y * 0.5), Color(1, 1, 1, 0.14))
+		"chip_on", "pill":
+			_grad_rr(r, minf(7.0, r.size.y * 0.5), UI_GOLD, UI_GOLD2)
+			draw_line(Vector2(r.position.x + 4, r.position.y + 1.2), Vector2(r.end.x - 4, r.position.y + 1.2), Color(1, 1, 1, 0.45), 1.0)
+		"btn_a", "row":
+			var pts := _rr_pts(r, 5.0)
+			var cols := PackedColorArray()
+			for p in pts:
+				var f := clampf((p.x - r.position.x) / maxf(1.0, r.size.x), 0.0, 1.0)
+				cols.append(Color(1.0, 0.75, 0.32, 0.34 - 0.26 * f))
+			draw_polygon(pts, cols)
+			_rim_rr(r, 5.0, Color(1.0, 0.82, 0.5, 0.55))
+		"btn_h":
+			_grad_rr(r, 5.0, Color(1, 1, 1, 0.1), Color(1, 1, 1, 0.04))
+			_rim_rr(r, 5.0, Color(1.0, 0.85, 0.6, 0.35))
+		_:
+			return false
+	return true
+
+
+
+## Knöpfe im Titelbild: gewählt goldener Verlauf mit Glanz, sonst Nachtglas mit Goldkante
+func _title_btn(r: Rect2, sel: bool, a: float, label: String, i: int) -> void:
+	var lo := _light
+	_light = false
+	_grad_rr(Rect2(r.position + Vector2(0, 2.5), r.size), 9.0, Color(0, 0, 0, 0.4 * a), Color(0, 0, 0, 0.4 * a))
+	if sel:
+		var gl := 0.5 + 0.5 * sin(_t * 3.0)
+		for k in 3:
+			_rim_rr(r.grow(1.5 + k), 10.0 + k, Color(1.0, 0.8, 0.4, (0.25 - k * 0.07) * (0.6 + 0.4 * gl) * a))
+		_grad_rr(r, 9.0, Color(UI_GOLD.r, UI_GOLD.g, UI_GOLD.b, a), Color(UI_GOLD2.r, UI_GOLD2.g, UI_GOLD2.b, a))
+		draw_line(Vector2(r.position.x + 8, r.position.y + 1.5), Vector2(r.end.x - 8, r.position.y + 1.5), Color(1, 1, 1, 0.6 * a), 1.0)
+		var sw := fmod(_t * 0.7 + i * 0.3, 1.8)
+		if sw < 1.0:
+			var sx := r.position.x + sw * r.size.x
+			draw_colored_polygon(PackedVector2Array([Vector2(sx, r.position.y + 2), Vector2(sx + 10, r.position.y + 2),
+					Vector2(sx + 2, r.end.y - 2), Vector2(sx - 8, r.end.y - 2)]), Color(1, 1, 1, 0.25 * a))
+		_text(Vector2(r.position.x, r.position.y + r.size.y * 0.5 + 4.5), label, S_MD + 1, Color(0.23, 0.13, 0.03, a), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	else:
+		_grad_rr(r, 9.0, Color(0.18, 0.13, 0.27, 0.9 * a), Color(0.09, 0.06, 0.14, 0.9 * a))
+		_rim_rr(r, 9.0, Color(1.0, 0.8, 0.45, 0.55 * a))
+		_text(Vector2(r.position.x, r.position.y + r.size.y * 0.5 + 4.5), label, S_MD + 1, Color(C_TXT.r, C_TXT.g, C_TXT.b, a), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	_light = lo
