@@ -2168,3 +2168,16 @@ func danger_near(rad: float = 130.0) -> bool:
 		if not bool(m["peace"]) and str(m["st"]) != "dead" and (m["p"] as Vector2).distance_to(g.player) < rad:
 			return true
 	return false
+
+
+## Koop: gefällte/gesammelte Objekte eines Stücks vom Mitspieler übernehmen
+func coop_removed(key: String, inner: Dictionary) -> void:
+	removed[key] = inner
+	var ps: PackedStringArray = key.split(",")
+	if ps.size() == 2:
+		var c := Vector2i(int(ps[0]), int(ps[1]))
+		if chunks.has(c):
+			for ob in chunks[c]["objs"]:
+				var tag: int = int(inner.get(int(ob["i"]), 0))
+				if tag == -1 and str(ob["k"]) != "":
+					ob["k"] = ""

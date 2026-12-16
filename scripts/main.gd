@@ -983,7 +983,11 @@ func _ready() -> void:
 	if FileAccess.file_exists(OLD_SAVE) and not FileAccess.file_exists(slot_path(1)):
 		DirAccess.rename_absolute(ProjectSettings.globalize_path(OLD_SAVE), ProjectSettings.globalize_path(slot_path(1)))
 	SAVE_PATH = slot_path(cur_slot)
-	if dargs.has("--smoke") or dargs.has("--demo"):
+	if Coop.is_guest() and not Coop.world.is_empty():
+		title_open = false
+		_no_save = dargs.has("--smoke") or dargs.has("--demo")
+		_load_dict(_coop_merged())
+	elif dargs.has("--smoke") or dargs.has("--demo"):
 		_no_save = true
 	elif not title_open:
 		_load_game()
@@ -997,6 +1001,7 @@ func _ready() -> void:
 		gen_orders()
 	_clear_area(Rect2i(DOCK_RECT.position.x - 1, DOCK_RECT.position.y - 3, DOCK_RECT.size.x + 2, 7))
 	pc.fix_strays()
+	_coop_cfg_load()
 
 	_gen_dig_spots()
 	if OS.get_cmdline_user_args().has("--smoke"):
@@ -1253,6 +1258,8 @@ func _process(delta: float) -> void:
 	sleep_t = maxf(0.0, sleep_t - delta)
 
 	day_time += delta * DAY_LENGTH / (float(DAY_MINUTES[day_len_i]) * 60.0)
+	if day_time >= DAY_LENGTH and Coop.is_guest():
+		day_time = DAY_LENGTH - 0.01
 	if day_time >= DAY_LENGTH:
 		day_time = 0.0
 		_new_day()
@@ -1295,6 +1302,9 @@ func _process(delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if gruft != null:
+		return
+	if menu_open and menu_page == "coop" and hud.coop_edit != "" and event is InputEventKey and event.pressed:
+		_coop_type(event)
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var kc: int = event.keycode
@@ -1512,6 +1522,23 @@ func ui_click(h: Dictionary) -> void:
 	var t: String = h["t"]
 	var i: int = h["i"]
 	match t:
+		"coop_host":
+			Coop.host()
+		"coop_stop", "coop_leave":
+			Coop.leave()
+		"coop_found":
+			var ips: Array = Coop.found.keys()
+			if i < ips.size():
+				hud.coop_ip = str(ips[i])
+				Coop.join(str(ips[i]))
+		"coop_name":
+			hud.coop_edit = "name"
+		"coop_ip":
+			hud.coop_edit = "ip"
+		"coop_join":
+			hud.coop_edit = ""
+			_coop_cfg_save()
+			Coop.join(hud.coop_ip)
 		"maptab":
 			hud.map_wild = i == 1
 			_play("select", -6.0)
@@ -2301,7 +2328,8 @@ func _menu_items() -> Array:
 	return ["Weiter", "Inventar", "Guide-Buch", "Aussehen", "Credits", "Musik: %s" % MUSIC_LV_NAMES[music_lv],
 			"Vollbild: %s" % ("an" if is_fullscreen() else "aus"), "Blut-Effekte: %s" % ("an" if blood_on else "aus"),
 			"Ton testen", "Spiel beenden", "Tageslänge: %d Min" % DAY_MINUTES[day_len_i], "Erfolge", "Zum Hauptmenü",
-			"Reisen", "Admin: %s" % ("an" if admin_on else "freischalten"), "Tiefenunschärfe: %s" % ("an" if gfx_tilt else "aus")]
+			"Reisen", "Admin: %s" % ("an" if admin_on else "freischalten"), "Tiefenunschärfe: %s" % ("an" if gfx_tilt else "aus"),
+			"Online-Koop" + (": aktiv" if Coop.active() else "")]
 
 
 func is_fullscreen() -> bool:
@@ -2819,7 +2847,61 @@ func _tab(dir: int) -> void:
 	_play("select", -6.0)
 
 
+func _coop_type(ev: InputEventKey) -> void:
+	var f: String = hud.coop_edit
+	var cur: String = Coop.my_name if f == "name" else hud.coop_ip
+	if ev.keycode == KEY_BACKSPACE:
+		cur = cur.substr(0, maxi(0, cur.length() - 1))
+	elif ev.keycode == KEY_ENTER or ev.keycode == KEY_KP_ENTER or ev.keycode == KEY_ESCAPE or ev.keycode == KEY_TAB:
+		hud.coop_edit = ""
+		if f == "name":
+			_coop_cfg_save()
+		elif ev.keycode != KEY_ESCAPE and cur != "":
+			Coop.join(cur)
+		return
+	elif ev.unicode >= 32 and cur.length() < (14 if f == "name" else 40):
+		var ch := String.chr(ev.unicode)
+		if f == "ip" and not (ch.is_valid_int() or ch == "." or ch == ":" or ch.to_lower() in "abcdefghijklmnopqrstuvwxyz-"):
+			return
+		cur += ch
+	if f == "name":
+		Coop.my_name = cur
+	else:
+		hud.coop_ip = cur
+	_play("select", -14.0)
+
+
+func _coop_cfg_save() -> void:
+	var c := ConfigFile.new()
+	c.set_value("coop", "name", Coop.my_name)
+	c.set_value("coop", "ip", hud.coop_ip)
+	c.save("user://coop.cfg")
+
+
+func _coop_cfg_load() -> void:
+	var c := ConfigFile.new()
+	if c.load("user://coop.cfg") == OK:
+		Coop.my_name = str(c.get_value("coop", "name", Coop.my_name))
+		hud.coop_ip = str(c.get_value("coop", "ip", ""))
+	elif Coop.my_name == "Spieler":
+		var un := OS.get_environment("USERNAME")
+		if un == "":
+			un = OS.get_environment("USER")
+		if un != "":
+			Coop.my_name = un.substr(0, 14)
+
+
 func _menu_key(key: int) -> void:
+	if menu_page == "coop":
+		if key == KEY_ESCAPE or key == KEY_BACKSPACE:
+			Coop.scan(false)
+			_coop_cfg_save()
+			menu_page = "main"
+			menu_sel = 16
+			_play("menu", -6.0)
+		elif key == KEY_H and not Coop.active():
+			Coop.host()
+		return
 	# Auswahl aus einer anderen Seite darf hier nicht über das Listenende zeigen
 	var lim := -1
 	match menu_page:
@@ -3002,6 +3084,10 @@ func _menu_key(key: int) -> void:
 			menu_sel = maxi(0, HAIRS.find(hair))
 		elif menu_sel == 4:
 			menu_page = "credits"
+		elif menu_sel == 16:
+			menu_page = "coop"
+			Coop.scan(true)
+			_play("page", -6.0)
 		elif menu_sel == 5:
 			_cycle_music()
 		elif menu_sel == 6:
@@ -3385,6 +3471,16 @@ func _save_pos() -> Vector2:
 func _save_game() -> void:
 	if _no_save:
 		return
+	var data := _save_dict()
+	if Coop.is_guest():
+		_coop_save_personal(data)
+		return
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(data))
+
+
+func _save_dict() -> Dictionary:
 	var dl: Array = []
 	for d in decor:
 		var k: String = d["k"]
@@ -3416,21 +3512,29 @@ func _save_game() -> void:
 			"floor_i": interior.floor_i, "wall_i": interior.wall_i, "door_x": interior.door_x, "win_v2": interior.win_v2,
 			"saved_at": int(Time.get_unix_time_from_system()), "slot": cur_slot, "potions": potions, "meteor_seen": meteor_seen, "wlv": wlv, "horse": has_horse, "cnw": chests_no_weapon, "deep_max": deep_max, "deep_cp": deep_cp, "ach": ach_done, "hp_max": hp_max, "admin": admin_on, "gruft_portal": gruft_portal, "gruft_best": gruft_best, "gruft_deep": gruft_deep, "gruft_cp": gruft_cp, "gadgets": gadgets, "shrooms": shrooms, "fish_log": fish_log, "vault": vlt.save(), "gruft_seed": gruft_seed, "gruft_cp_pow": gruft_cp_pow, "gruft_cp_t": gruft_cp_t, "story_i": story_i, "story_taken": story_taken, "story_flags": story_flags, "horse_col": horse_col, "horse_pos": [horse_pos.x, horse_pos.y] if not riding else [player.x, player.y], "blood": blood_on, "tilt": gfx_tilt, "quest_i": quest_i, "quest_base": quest_base, "look": look, "wear": wear,
 			"stats": stats, "weapons": weapons, "weapon": weapon, "player": [_save_pos().x, _save_pos().y], "stall": [stall.eggs, stall.milk], "tame": tame.save(), "wild": wildnis.save(), "scrolls": portal_scrolls, "wgate": [wgate.x, wgate.y], "wstone": [wstone.x, wstone.y], "rgate": [ranch_gate.x, ranch_gate.y], "pets": pl, "worked": wl, "decor": dl, "regrow": regrow, "fgone": town.flower_gone}
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f != null:
-		f.store_string(JSON.stringify(data))
+	return data
+
+
+func _read_save(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return {}
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return {}
+	return parsed
 
 
 func _load_game() -> void:
-	if not FileAccess.file_exists(SAVE_PATH):
+	var d := _read_save(SAVE_PATH)
+	if d.is_empty():
 		return
-	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
-	if f == null:
-		return
-	var parsed: Variant = JSON.parse_string(f.get_as_text())
-	if typeof(parsed) != TYPE_DICTIONARY:
-		return
-	var d: Dictionary = parsed
+	_load_dict(d)
+
+
+func _load_dict(d: Dictionary) -> void:
 	coins = int(d.get("coins", coins))
 	wood = int(d.get("wood", 0))
 	stone = int(d.get("stone", 0))
@@ -8002,6 +8106,10 @@ func leave_house() -> void:
 
 
 func sleep_in_bed() -> void:
+	if Coop.is_guest():
+		_say("Im Koop beendet der Gastgeber den Tag - wenn er schläft, schlaft ihr alle")
+		_play("nope", -6.0)
+		return
 	if day_time / DAY_LENGTH < 0.5:
 		_say("Noch nicht müde - erst am Abend schlafen")
 		_play("nope", -6.0)
@@ -8949,6 +9057,63 @@ func _demo_fuzz(f: int) -> void:
 func _demo_step() -> void:
 	var f := _demo_frame
 	_demo_frame += 1
+	if OS.get_environment("DEMO_COOPHOST") != "":
+		var ct := Vector2i(int(player.x / 16.0) + 2, int(player.y / 16.0) + 2)
+		var ci := ct.y * W + ct.x
+		if f == 5:
+			Coop.my_name = "Papa"
+			Coop.host()
+		elif f == 300:
+			tiles[ci] = S_PLANTED
+			crop_type[ci] = "karotte"
+			growth[ci] = 5.0
+			watered[ci] = true
+			if not worked.has(ci):
+				_mark_worked(ci)
+			print("HOST planted ", ci)
+		elif f == 320:
+			for n in decor.size():
+				if str(decor[n]["k"]) == "boulder" or str(decor[n]["k"]) == "rock":
+					print("HOST removes ", decor[n]["k"], " ", decor[n]["p"])
+					_remove_decor(n)
+					break
+		elif f == 520:
+			print("HOST players ", Coop.players.size(), " ", Coop.roster(), " tile5145 ", tiles[5145], " ", crop_type[5145])
+			_demo_shot("co_host")
+		elif f == 560:
+			menu_open = true
+			menu_page = "coop"
+		elif f == 575:
+			_demo_shot("co_menu")
+			get_tree().quit()
+		return
+	if OS.get_environment("DEMO_COOPGUEST") != "":
+		if not Coop.is_guest():
+			if Coop.status == "Koop beendet":
+				if f == 30:
+					print("GUEST left ok, area ", area, " slot ", cur_slot)
+					get_tree().quit()
+				return
+			if f == 60:
+				Coop.my_name = "Sohn"
+				Coop.join("127.0.0.1")
+			elif f == 900:
+				print("GUEST never joined: ", Coop.status)
+				get_tree().quit()
+			return
+		if f == 5:
+			print("GUEST joined, day ", day, " decor ", decor.size(), " area ", area)
+			player += Vector2(36, 6)
+		elif f == 360:
+			var ok := 0
+			for wi in worked:
+				if tiles[wi] == S_PLANTED and crop_type[wi] == "karotte":
+					ok += 1
+			print("GUEST sees planted karotte: ", ok, " decor ", decor.size(), " players ", Coop.players.size(), " tile5145 ", tiles[5145], " ", crop_type[5145])
+			_demo_shot("co_guest")
+		elif f == 600:
+			Coop.leave()
+		return
 	if OS.get_environment("DEMO_FUZZ") != "":
 		_demo_fuzz(f)
 		return
@@ -16175,3 +16340,103 @@ func _surface() -> String:
 	if season == 3:
 		return "snow"
 	return "grass"
+
+
+
+# ---------------------------------------------------------------- Online-Koop (scripts/coop.gd)
+
+func coop_world_dict() -> Dictionary:
+	return _save_dict()
+
+
+func coop_player_name() -> String:
+	return str(Coop.my_name)
+
+
+## Was andere von mir sehen: Ort, Bewegung, Aussehen, Name
+func coop_state() -> Array:
+	var anim := "idle"
+	if act_anim != "":
+		anim = act_anim
+	elif moving:
+		anim = "run" if running else "walk"
+	var frames: int = ANIM_FRAMES.get(anim, 1)
+	var f: int
+	if act_anim != "":
+		f = mini(int(act_t * float(ANIM_FPS[anim])), frames - 1)
+	else:
+		f = int(player_anim_t * float(ANIM_FPS.get(anim, 8))) % frames
+	return [snappedf(player.x, 0.1), snappedf(player.y, 0.1), area, indoor, anim, f, face_left, hair, look, coop_player_name()]
+
+
+## Uhrzeit und Tag kommen beim Gast vom Gastgeber
+func coop_clock(d: int, t: float) -> void:
+	if d > day:
+		while day < d:
+			day_time = 0.0
+			_new_day()
+		sleep_t = maxf(sleep_t, 1.0)
+	if absf(day_time - t) > 2.0:
+		day_time = t
+	else:
+		day_time = lerpf(day_time, t, 0.5)
+
+
+func coop_set_tile(i: int, st: int, crop: String, gr: float, wat: bool) -> void:
+	if i < 0 or i >= tiles.size():
+		return
+	if not worked.has(i):
+		_mark_worked(i)
+	var was: int = tiles[i]
+	tiles[i] = st
+	crop_type[i] = crop
+	growth[i] = gr
+	watered[i] = wat
+	if was != st:
+		var p := Vector2((i % W) * 16 + 8, int(i / W) * 16 + 8)
+		_burst(p, "dust")
+
+
+func coop_add_decor(k: String, p: Vector2, v: int) -> void:
+	if not DECOR_HP.has(k):
+		return
+	_add_decor(k, p, v, _decor_blocks(k))
+
+
+## Hof des Gastgebers + eigene Sachen (Geld, Inventar, Figur ...) aus dem eigenen Spielstand
+func _coop_merged() -> Dictionary:
+	var merged: Dictionary = Coop.world.duplicate(true)
+	var own := _read_save(slot_path(Coop.own_slot))
+	for k in Coop.PERSONAL:
+		if own.has(k):
+			merged[k] = own[k]
+		elif merged.has(k) and k != "music" and k != "music_lv":
+			merged.erase(k)
+	return merged
+
+
+## Gast speichert nur seine eigenen Sachen - in seinen eigenen Spielstand
+func _coop_save_personal(data: Dictionary) -> void:
+	var path := slot_path(Coop.own_slot)
+	var own := _read_save(path)
+	if own.is_empty():
+		return
+	for k in Coop.PERSONAL:
+		if data.has(k):
+			own[k] = data[k]
+	own["saved_at"] = int(Time.get_unix_time_from_system())
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(own))
+
+
+func coop_enter_guest() -> void:
+	menu_open = false
+	skip_title = true
+	get_tree().reload_current_scene()
+
+
+func coop_back_home() -> void:
+	cur_slot = Coop.own_slot
+	skip_title = true
+	get_tree().reload_current_scene()

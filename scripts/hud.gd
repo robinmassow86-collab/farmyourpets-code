@@ -884,6 +884,8 @@ func _draw() -> void:
 			_draw_petcare()
 		elif page == "map":
 			_draw_bigmap()
+		elif page == "coop":
+			_draw_coop()
 		else:
 			_draw_credits()
 		_light = false
@@ -2924,13 +2926,13 @@ func _furn_name(nm: String) -> String:
 func _draw_menu() -> void:
 	var items: Array = game._menu_items()
 	var al := _ease(_menu_t * 3.0)
-	var r := Rect2((VW - 430.0) * 0.5, 24.0 + (1.0 - al) * 10.0, 430.0, 310.0)
+	var r := Rect2((VW - 430.0) * 0.5, 12.0 + (1.0 - al) * 10.0, 430.0, 334.0)
 	var sub := "%s %d  ·  Jahr %d" % [game.SEASONS[game.season], game.day_in_season, game.year]
 	_shell(r, "Farm Your Pets", sub, "rpg_plough")
 	var top := r.position.y + 54.0
 	var colw := (r.size.x - 34.0) * 0.5
-	var groups := [[0, 1, 2, 11, 13, 3], [4, 12, 9], [5, 10, 6, 15, 7, 8, 14]]
-	var cards := [Rect2(r.position.x + 12, top, colw, 6 * 21.0 + 22.0), Rect2(), Rect2(r.position.x + 22 + colw, top, colw, 7 * 21.0 + 22.0)]
+	var groups := [[0, 1, 2, 11, 13, 3, 16], [4, 12, 9], [5, 10, 6, 15, 7, 8, 14]]
+	var cards := [Rect2(r.position.x + 12, top, colw, 7 * 21.0 + 22.0), Rect2(), Rect2(r.position.x + 22 + colw, top, colw, 7 * 21.0 + 22.0)]
 	cards[1] = Rect2(r.position.x + 12, (cards[0] as Rect2).end.y + 8.0, colw, 3 * 21.0 + 10.0)
 	var caps := ["Spiel", "", "Einstellungen"]
 	for gi in groups.size():
@@ -5819,3 +5821,100 @@ func _title_btn(r: Rect2, sel: bool, a: float, label: String, i: int) -> void:
 		_rim_rr(r, 9.0, Color(1.0, 0.8, 0.45, 0.55 * a))
 		_text(Vector2(r.position.x, r.position.y + r.size.y * 0.5 + 4.5), label, S_MD + 1, Color(C_TXT.r, C_TXT.g, C_TXT.b, a), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	_light = lo
+
+
+
+# ---------------------------------------------------------------- Online-Koop
+
+var coop_edit := ""      # "" | "name" | "ip"
+var coop_ip := ""
+
+
+func _field(r: Rect2, val: String, ph: String, t: String, focus: bool) -> void:
+	_hit(r, t, 0)
+	var hv := _is_hover(t, 0)
+	_grad_rr(r, 6.0, Color(0, 0, 0, 0.5), Color(0, 0, 0, 0.35))
+	_rim_rr(r, 6.0, UI_GOLD if focus else (Color(1.0, 0.85, 0.6, 0.5) if hv else Color(1, 1, 1, 0.15)), 1.2 if focus else 1.0)
+	var shown := val if val != "" else ph
+	_text(Vector2(r.position.x + 8, r.position.y + r.size.y * 0.5 + 3.5), shown, S_SM + 1, C_TXT if val != "" else UI_DIM)
+	if focus and int(_t * 2.0) % 2 == 0:
+		var cx := r.position.x + 8 + (_tw(val, S_SM + 1) if val != "" else 0.0) + 1.0
+		draw_rect(Rect2(cx, r.position.y + 4, 1, r.size.y - 8), UI_GOLD)
+
+
+func _draw_coop() -> void:
+	var r := Rect2(30, 18, 580, 326)
+	var C = Coop
+	var sub := "Zusammen auf einem Hof spielen - jeder mit eigener Figur und eigenem Inventar"
+	_shell(r, "Online-Koop", sub, "rpg_feather", false)
+	var top := r.position.y + 54.0
+	var colw := (r.size.x - 34.0) * 0.5
+	var lc := Rect2(r.position.x + 12, top, colw, r.end.y - top - 30.0)
+	var rc := Rect2(lc.end.x + 10, top, colw, lc.size.y)
+	# --- Name (für alle sichtbar)
+	_card(lc, "Dein Name")
+	_field(Rect2(lc.position.x + 10, lc.position.y + 18, lc.size.x - 20, 20), str(C.my_name), "Name eingeben", "coop_name", coop_edit == "name")
+	var y := lc.position.y + 54.0
+	if C.is_guest():
+		_text(Vector2(lc.position.x + 10, y + 4), "Du bist zu Gast", S_MD + 1, UI_GOLD)
+		_text(Vector2(lc.position.x + 10, y + 18), "Geld, Inventar und Figur werden in", S_XS + 1, UI_DIM)
+		_text(Vector2(lc.position.x + 10, y + 28), "deinem eigenen Spielstand gespeichert.", S_XS + 1, UI_DIM)
+		_btn2(Rect2(lc.position.x + 10, y + 40, lc.size.x - 20, 22), "Hof verlassen und heimgehen", true, "coop_leave")
+	elif C.is_host():
+		_text(Vector2(lc.position.x + 10, y + 4), "Dein Hof ist offen", S_MD + 1, C_GOOD)
+		_text(Vector2(lc.position.x + 10, y + 18), "Im selben WLAN findet man dich von selbst.", S_XS + 1, UI_DIM)
+		_text(Vector2(lc.position.x + 10, y + 28), "Deine Adresse:", S_XS + 1, UI_DIM)
+		var ips: Array = C.local_ips()
+		for k in mini(ips.size(), 2):
+			_text(Vector2(lc.position.x + 70, y + 28 + k * 11), str(ips[k]), S_SM, UI_GOLD)
+		_btn2(Rect2(lc.position.x + 10, y + 52, lc.size.x - 20, 22), "Hof schließen", false, "coop_stop")
+	else:
+		_text(Vector2(lc.position.x + 10, y + 4), "Deinen Hof öffnen", S_MD + 1, C_TXT)
+		_text(Vector2(lc.position.x + 10, y + 18), "Andere kommen auf deinen Hof und spielen", S_XS + 1, UI_DIM)
+		_text(Vector2(lc.position.x + 10, y + 28), "mit dir zusammen (bis zu 4 Spieler).", S_XS + 1, UI_DIM)
+		_btn2(Rect2(lc.position.x + 10, y + 40, lc.size.x - 20, 22), "Hof öffnen  (H)", true, "coop_host")
+	# Spielerliste
+	var py := lc.position.y + 140.0
+	_text(Vector2(lc.position.x + 10, py), "AUF DEM HOF", S_XS - 1, UI_DIM)
+	var ro: Array = C.roster()
+	if ro.is_empty():
+		_text(Vector2(lc.position.x + 10, py + 14), "noch niemand verbunden", S_SM, UI_DIM)
+	for k in mini(ro.size(), 4):
+		var e: Dictionary = ro[k]
+		var ry := py + 8.0 + k * 18.0
+		var rr := Rect2(lc.position.x + 8, ry, lc.size.x - 16, 16)
+		_grad_rr(rr, 5.0, Color(1, 1, 1, 0.05), Color(1, 1, 1, 0.02))
+		draw_circle(Vector2(rr.position.x + 9, rr.position.y + 8), 3.0, C_GOOD)
+		_text(Vector2(rr.position.x + 18, rr.position.y + 11.5), str(e["name"]), S_SM, C_TXT)
+		_text(Vector2(rr.position.x, rr.position.y + 11.5), str(e.get("where", "")), S_XS, UI_DIM, HORIZONTAL_ALIGNMENT_RIGHT, rr.size.x - 6.0)
+	# --- Beitreten
+	_card(rc, "Einem Hof beitreten")
+	var fy := rc.position.y + 18.0
+	_text(Vector2(rc.position.x + 10, fy + 6), "IM SELBEN WLAN GEFUNDEN", S_XS - 1, UI_DIM)
+	var ips2: Array = C.found.keys()
+	if ips2.is_empty():
+		var dots := ".".repeat(1 + int(_t * 2.0) % 3)
+		_text(Vector2(rc.position.x + 10, fy + 22), "Suche nach offenen Höfen" + dots, S_SM, UI_DIM)
+	for k in mini(ips2.size(), 3):
+		var fe: Dictionary = C.found[ips2[k]]
+		var br := Rect2(rc.position.x + 8, fy + 12 + k * 24.0, rc.size.x - 16, 21)
+		_hit(br, "coop_found", k)
+		var hv := _is_hover("coop_found", k)
+		_slot2(br, false, hv)
+		_text(Vector2(br.position.x + 10, br.position.y + 14), "Hof von %s" % str(fe["name"]), S_SM + 1, UI_GOLD if hv else C_TXT)
+		_text(Vector2(br.position.x, br.position.y + 14), "%d Spieler  ›" % int(fe["n"]), S_XS, UI_DIM, HORIZONTAL_ALIGNMENT_RIGHT, br.size.x - 8.0)
+	var iy := rc.position.y + 104.0
+	_text(Vector2(rc.position.x + 10, iy), "ÜBER DAS INTERNET / PER ADRESSE", S_XS - 1, UI_DIM)
+	_field(Rect2(rc.position.x + 10, iy + 6, rc.size.x - 96, 20), coop_ip, "z. B. 192.168.178.20", "coop_ip", coop_edit == "ip")
+	_btn2(Rect2(rc.end.x - 80, iy + 6, 70, 20), "Beitreten", true, "coop_join", 0, coop_ip != "" and not C.active())
+	var hl := ["Zu Hause: beide im selben WLAN - der Hof erscheint oben.",
+		"Internet: Der Gastgeber gibt Port 24565 (UDP) im Router frei",
+		"oder ihr nutzt Tailscale/ZeroTier (kostenlos) und gebt",
+		"dessen Adresse ein."]
+	for k in hl.size():
+		_text(Vector2(rc.position.x + 10, iy + 42 + k * 11.0), str(hl[k]), S_XS, UI_DIM, HORIZONTAL_ALIGNMENT_LEFT, rc.size.x - 20.0)
+	if str(C.status) != "":
+		var sr := Rect2(rc.position.x + 8, rc.end.y - 26, rc.size.x - 16, 18)
+		_grad_rr(sr, 5.0, Color(1.0, 0.8, 0.4, 0.12), Color(1.0, 0.8, 0.4, 0.05))
+		_text(Vector2(sr.position.x, sr.position.y + 12.5), str(C.status), S_XS + 1, UI_GOLD, HORIZONTAL_ALIGNMENT_CENTER, sr.size.x)
+	_hint_row(r.position.x + r.size.x * 0.5, r.end.y - 11.0, [["Maus", "klicken"], ["H", "Hof öffnen"], ["Enter", "bestätigen"], ["Esc", "zurück"]])
