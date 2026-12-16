@@ -1,0 +1,71 @@
+name: Diagnose (Screenshots und Ton)
+
+# Nur noch von Hand starten (spart GitHub-Actions-Minuten).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Nur der neueste Lauf zählt - ältere werden abgebrochen statt gleichzeitig zu schreiben.
+concurrency:
+  group: diagnose
+  cancel-in-progress: true
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Grafiken und Töne aus dem privaten Repo holen
+        uses: actions/checkout@v4
+        with:
+          repository: robinmassow86-collab/farmyourpets
+          token: ${{ secrets.RELEASES_TOKEN }}
+          path: privat
+          sparse-checkout: assets
+      - name: Assets einsetzen
+        run: mv privat/assets assets && rm -rf privat
+
+      - name: Pakete installieren
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 libxi6 libxcursor1 libxrandr2 libxinerama1 ffmpeg
+
+      - name: Godot installieren
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.4.1
+          use-dotnet: false
+          include-templates: false
+
+      - name: Demo aufnehmen (Bilder und Ton)
+        run: |
+          godot --headless --import || true
+          mkdir -p shots
+          export SHOT_DIR="$PWD/shots"
+          xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 --write-movie shots/demo.avi --fixed-fps 30 -- --demo 2>&1 | tee shots/demo.log || true
+          ls -la shots
+
+      - name: Ton auswerten
+        run: |
+          ffmpeg -y -loglevel error -i shots/demo.avi -vn -ac 1 -ar 22050 -c:a pcm_s16le shots/audio.wav || true
+          python3 tools/analyze_audio.py shots/audio.wav > shots/audio_report.txt 2>&1 || true
+          cat shots/audio_report.txt | head -80
+          rm -f shots/demo.avi
+
+      - name: Ergebnisse veroeffentlichen (Branch ci-shots)
+        run: |
+          cp -r shots /tmp/shots_out
+          git config --global user.name "ci"
+          git config --global user.email "ci@example.com"
+          git clone --depth 1 "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" /tmp/out
+          cd /tmp/out
+          git checkout --orphan ci-shots
+          git rm -rf -q . || true
+          cp -r /tmp/shots_out/* .
+          echo "Lauf ${{ github.run_number }} Commit ${{ github.sha }}" > INFO.txt
+          git add -A
+          git commit -q -m "Diagnose Lauf ${{ github.run_number }}"
+          for i in 1 2 3; do git push -f origin ci-shots && break; sleep 5; done || true

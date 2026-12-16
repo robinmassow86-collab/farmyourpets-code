@@ -1,0 +1,85 @@
+name: Build & Release
+
+# Jeder Push auf main baut ein Release (Auto-Update im Spiel). Reine Doku-Änderungen nicht.
+# Läuft auf Linux (zählt nur 1x statt 2x wie Windows) und ohne Inno Setup -> deutlich weniger Actions-Minuten.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Grafiken und Töne aus dem privaten Repo holen
+        uses: actions/checkout@v4
+        with:
+          repository: robinmassow86-collab/farmyourpets
+          token: ${{ secrets.RELEASES_TOKEN }}
+          path: privat
+          sparse-checkout: assets
+      - name: Assets einsetzen
+        run: mv privat/assets assets && rm -rf privat
+
+      - name: Version setzen
+        run: |
+          VERSION="1.7.${{ github.run_number }}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          sed -i "s/^config\/version=.*/config\/version=\"$VERSION\"/" project.godot
+
+      - name: Godot installieren
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.4.1
+          use-dotnet: false
+          include-templates: true
+
+      - name: Selbsttest
+        run: |
+          godot --headless --import || true
+          godot --headless --quit-after 600 -- --smoke 2>&1 | tee smoke.log
+          grep -q "SMOKE OK" smoke.log
+          ! grep -E "SCRIPT ERROR|Parse Error|SMOKE FAIL" smoke.log
+
+      - name: Spiel exportieren
+        run: |
+          mkdir -p build
+          godot --headless --export-release "Windows Desktop" build/FarmYourPets.exe
+          test -s build/FarmYourPets.exe
+
+      - name: Installer bauen
+        run: |
+          pip install --quiet ziglang pillow pefile
+          python3 tools/patch_icon.py build/FarmYourPets.exe icon.png
+          python3 -m ziglang cc -target x86_64-windows-gnu -O2 -municode -Wl,--subsystem,windows \
+            tools/installer/installer.c -o build/inst.exe -lshell32 -luser32
+          python3 - <<'PY'
+          import struct
+          game = open("build/FarmYourPets.exe", "rb").read()
+          inst = open("build/inst.exe", "rb").read()
+          with open("build/FarmYourPets-Setup.exe", "wb") as f:
+              f.write(inst); f.write(game); f.write(struct.pack("<Q", len(game))); f.write(b"FYPPAYLD")
+          PY
+          ls -la build
+
+      - name: Release veroeffentlichen
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          gh release create "v$VERSION" build/FarmYourPets-Setup.exe \
+            --repo robinmassow86-collab/farmyourpets-releases \
+            --title "Farm Your Pets v$VERSION" \
+            --notes "Automatischer Build $VERSION" --latest

@@ -1,0 +1,1715 @@
+extends RefCounted
+## Die Wildnis: eine unendliche, sich selbst erzeugende Welt (wie Minecraft) hinter dem Waldtor im Süden des Hofs.
+## Die Welt besteht aus Chunks (32x32 Kacheln), die erst entstehen, wenn man in ihre Nähe kommt.
+## Gleicher Seed = gleiche Welt. Gefällte Bäume, abgebaute Steine, geöffnete Truhen werden je Chunk gespeichert.
+## Etwa alle 40 Kacheln liegt ein Lagerplatz: Feuer entzünden, Truhe (mit der Haustruhe verbunden) und
+## mit einer Portal-Schriftrolle ein Portal zum Portalstein am Haus erschaffen.
+
+const ORIGIN := Vector2(0.0, 50000.0)
+const T := 16
+const CS := 32                 # Kacheln je Chunk
+const RS := 40                 # Kacheln je Lagerplatz-Region
+const SPAWN := Vector2i(0, 0)  # Kachel am Waldtor
+
+# Bodenarten
+const GR := 0      # Wiese
+const FO := 1      # Waldboden
+const ME := 2      # Blumenwiese
+const WA := 3      # Wasser
+const SA := 4      # Sand/Ufer
+const ST := 5      # Felsboden
+const SW := 6      # Sumpf
+
+const TREES := ["tree1", "tree2", "pine", "ftree", "apple"]
+const SOLID_K := ["tree1", "tree2", "pine", "ftree", "apple", "boulder", "rock", "ore", "berry_r", "berry_o", "bush2", "chest", "stump", "log"]
+
+var g
+var seed_v := 20261206
+var n_elev := FastNoiseLite.new()
+var n_moist := FastNoiseLite.new()
+var n_warp := FastNoiseLite.new()
+var chunks := {}               # Vector2i -> {"tiles": PackedByteArray, "objs": Array}
+var removed := {}              # "cx,cy" -> {Index: Tag (-1 = weg, sonst Pflücktag)}
+var fires := {}                # "rx,ry" -> {"lit": bool, "portal": bool, "name": String}
+var explored := {}             # "cx,cy" -> true
+var far_tiles := 0             # weiteste Entfernung vom Tor (Kacheln)
+var hold_t := 0.0
+var mobs: Array = []          # Tiere und Monster in der Nähe des Spielers
+var spawn_t := 0.0
+var regen_t := 0.0
+var calm_t := 0.0             # Sekunden seit dem letzten Treffer (dann heilt man langsam)
+var nests_done := {}          # "rx,ry" -> true (Boss besiegt)
+var pops: Array = []          # Schadenszahlen
+
+## Bauen wie in Minecraft (Taste P in der Wildnis): Böden, Wände, Tür, Fenster, Fackel, Zaun, Truhe, Bett, Dach
+## [id, Name, Holz, Stein, Ebene ("f" Boden, "o" Objekt, "r" Dach), fest?]
+const BLOCKS := [
+	["floor_w", "Holzboden", 2, 0, "f", false],
+	["floor_s", "Steinboden", 0, 2, "f", false],
+	["wall_w", "Holzwand", 3, 0, "o", true],
+	["wall_s", "Steinwand", 0, 3, "o", true],
+	["door", "Tür", 4, 0, "o", false],
+	["window", "Fenster", 2, 1, "o", true],
+	["torch", "Fackel", 1, 0, "o", false],
+	["fence", "Zaun", 1, 0, "o", true],
+	["chest", "Truhe", 10, 0, "o", true],
+	["bed", "Bett", 8, 0, "o", true],
+	["roof", "Dach", 2, 0, "r", false],
+]
+var blocks := {}              # "tx,ty" -> {"f": id, "o": id, "r": id}
+var build_on := false
+var build_sel := 0
+var _last_build := Vector2i(999999, 999999)
+
+## Tiere (greifen nicht an, geben Fleisch) und Monster tagsüber/nachts je Boden
+const ANIMALS := ["deer", "bunny", "fox", "deer", "bunny"]
+const MEAT := {"deer": 3, "bunny": 1, "fox": 2}
+const DAY_FOES := {
+	FO: ["wolf", "boar", "snake", "wasp", "spider"],
+	GR: ["kslime", "wasp", "boar", "wolf"],
+	ME: ["kslime", "wasp", "slime"],
+	ST: ["goblin", "goblin2", "bat", "kobold"],
+	SW: ["slime", "snake", "kslime", "eye"],
+	SA: ["kslime", "snake"],
+}
+const NIGHT_FOES := ["skeleton", "skbone", "ghost", "bat", "wolf", "spider", "eye"]
+const NIGHT_FAR := ["knight", "skshield", "wizard", "skgold"]
+## Boss-Nester: [Art, Name]
+const NEST_BOSSES := [["bear", "Alter Waldbär"], ["wolf", "Alphawolf"], ["spider", "Spinnenkönigin"], ["slime", "Schleimkönig"],
+	["goblin", "Goblin-Häuptling"], ["boar", "Keilerfürst"], ["skeleton", "Knochenfürst"]]
+## Höhlen: [Name, Thema, Gegner]
+const CAVES := {
+	"normal": ["Höhle", -1, []],
+	"goblin": ["Goblin-Höhle", 1, ["goblin", "goblin2", "kobold", "goblin", "rat"]],
+	"spider": ["Spinnenhöhle", 0, ["spider", "spider", "bat", "snake", "spider"]],
+	"legend": ["Legendäre Höhle", 2, ["knight", "skshield", "imp", "skgold", "eye", "wizard"]],
+}
+var _gtex := {}
+var flash := 0.0
+
+
+func setup(game) -> void:
+	g = game
+	_init_noise()
+
+
+func _init_noise() -> void:
+	n_elev.seed = seed_v
+	n_elev.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n_elev.frequency = 0.018
+	n_elev.fractal_type = FastNoiseLite.FRACTAL_FBM
+	n_elev.fractal_octaves = 4
+	n_moist.seed = seed_v + 77
+	n_moist.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n_moist.frequency = 0.011
+	n_moist.fractal_octaves = 3
+	n_warp.seed = seed_v + 991
+	n_warp.frequency = 0.05
+
+
+# ---------------------------------------------------------------- Erzeugung
+
+static func _h(x: int, y: int, s: int) -> int:
+	var h: int = x * 374761393 + y * 668265263 + s * 2246822519
+	h = (h ^ (h >> 13)) * 1274126177
+	return absi(h ^ (h >> 16)) & 0x7fffffff
+
+
+func _tile_kind(tx: int, ty: int) -> int:
+	var d := Vector2(tx - SPAWN.x, ty - SPAWN.y).length()
+	var e := n_elev.get_noise_2d(tx, ty)
+	var m := n_moist.get_noise_2d(tx, ty)
+	if d < 9.0:
+		e = maxf(e, -0.2) * (d / 9.0)
+		m = m * (d / 9.0)
+	if e < -0.38:
+		return WA
+	if e < -0.31:
+		return SA
+	if e > 0.42:
+		return ST
+	if m > 0.42 and e < -0.12:
+		return SW
+	if m > 0.12:
+		return FO
+	if m < -0.3:
+		return ME
+	return GR
+
+
+func kind_at(tx: int, ty: int) -> int:
+	var c := _chunk(Vector2i(floori(float(tx) / CS), floori(float(ty) / CS)))
+	var lx := posmod(tx, CS)
+	var ly := posmod(ty, CS)
+	return int((c["tiles"] as PackedByteArray)[ly * CS + lx])
+
+
+## Lagerplatz einer Region (Kachel) oder (-9999,-9999) wenn keiner
+func fire_tile(rx: int, ry: int) -> Vector2i:
+	if rx == 0 and ry == 0:
+		return Vector2i(5, 7)
+	var h := _h(rx, ry, seed_v + 5)
+	if h % 7 == 0:
+		return Vector2i(-9999, -9999)
+	var t := Vector2i(rx * RS + 8 + h % (RS - 16), ry * RS + 8 + (h >> 8) % (RS - 16))
+	var k := _tile_kind(t.x, t.y)
+	if k == WA or k == SA:
+		return Vector2i(-9999, -9999)
+	return t
+
+
+## Boss-Nest einer Region (nicht in jeder), sonst (-9999,-9999)
+func nest_tile(rx: int, ry: int) -> Vector2i:
+	if absi(rx) + absi(ry) == 0:
+		return Vector2i(-9999, -9999)
+	var h := _h(rx, ry, seed_v + 31)
+	if h % 4 != 0:
+		return Vector2i(-9999, -9999)
+	var t := Vector2i(rx * RS + 6 + h % (RS - 12), ry * RS + 6 + (h >> 7) % (RS - 12))
+	var f := fire_tile(rx, ry)
+	if absi(f.x - t.x) < 8 and absi(f.y - t.y) < 8:
+		t += Vector2i(10, 0) if t.x < rx * RS + RS / 2 else Vector2i(-10, 0)
+	var k := _tile_kind(t.x, t.y)
+	if k == WA or k == SA:
+		return Vector2i(-9999, -9999)
+	return t
+
+
+## Höhleneingang einer Region: [Kachel, Art] oder leer
+func cave_at(rx: int, ry: int) -> Array:
+	if absi(rx) + absi(ry) == 0:
+		return []
+	var h := _h(rx, ry, seed_v + 57)
+	if h % 3 != 0:
+		return []
+	var t := Vector2i(rx * RS + 5 + (h >> 3) % (RS - 10), ry * RS + 5 + (h >> 11) % (RS - 10))
+	for o in [fire_tile(rx, ry), nest_tile(rx, ry)]:
+		if absi(o.x - t.x) < 7 and absi(o.y - t.y) < 7:
+			return []
+	var k := _tile_kind(t.x, t.y)
+	if k == WA or k == SA:
+		return []
+	var dist := Vector2(t).length()
+	var roll := (h >> 5) % 100
+	var kind := "normal"
+	if roll < 12 and dist > 60.0:
+		kind = "legend"
+	elif roll < 36:
+		kind = "goblin"
+	elif roll < 60:
+		kind = "spider"
+	return [t, kind]
+
+
+func _near_poi(tx: int, ty: int, r: int) -> bool:
+	if _near_fire(tx, ty, r):
+		return true
+	var rx := floori(float(tx) / RS)
+	var ry := floori(float(ty) / RS)
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var n := nest_tile(rx + dx, ry + dy)
+			if n.x > -9000 and absi(n.x - tx) <= r + 1 and absi(n.y - ty) <= r + 1:
+				return true
+			var c := cave_at(rx + dx, ry + dy)
+			if not c.is_empty() and absi((c[0] as Vector2i).x - tx) <= r and absi((c[0] as Vector2i).y - ty) <= r:
+				return true
+	return false
+
+
+func _near_fire(tx: int, ty: int, r: int) -> bool:
+	var rx := floori(float(tx) / RS)
+	var ry := floori(float(ty) / RS)
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var f := fire_tile(rx + dx, ry + dy)
+			if f.x > -9000 and absi(f.x - tx) <= r and absi(f.y - ty) <= r:
+				return true
+	return false
+
+
+func _chunk(ck: Vector2i) -> Dictionary:
+	if chunks.has(ck):
+		return chunks[ck]
+	var tiles := PackedByteArray()
+	tiles.resize(CS * CS)
+	for ly in CS:
+		for lx in CS:
+			tiles[ly * CS + lx] = _tile_kind(ck.x * CS + lx, ck.y * CS + ly)
+	var objs: Array = []
+	var key := "%d,%d" % [ck.x, ck.y]
+	var rem: Dictionary = removed.get(key, {})
+	for ly in CS:
+		for lx in CS:
+			var tx := ck.x * CS + lx
+			var ty := ck.y * CS + ly
+			var k: int = tiles[ly * CS + lx]
+			if k == WA:
+				continue
+			var dist := Vector2(tx, ty).length()
+			if dist < 6.0 or (absi(tx) <= 2 and ty < 0 and ty > -6):
+				continue
+			if _near_poi(tx, ty, 3):
+				continue
+			var h := _h(tx, ty, seed_v)
+			var r := float(h % 10000) / 10000.0
+			var jit := Vector2(float((h >> 4) % 7) - 3.0, float((h >> 9) % 5) - 2.0)
+			var p := ORIGIN + Vector2(tx * T + 8, ty * T + 12) + jit
+			var o := ""
+			var v: int = (h >> 12) % 12
+			var grid_ok := (tx % 2 == 0 and ty % 2 == 0)
+			match k:
+				FO:
+					if grid_ok and r < 0.62:
+						o = ["ftree", "pine", "tree2", "tree1", "ftree", "pine"][v % 6]
+					elif r > 0.97:
+						o = "mushroom"
+					elif r > 0.94:
+						o = "bush2"
+					elif r > 0.935 and dist > 25.0:
+						o = "berry_r"
+				GR:
+					if grid_ok and r < 0.09:
+						o = ["tree1", "tree2", "apple", "ftree"][v % 4]
+					elif r > 0.985:
+						o = "boulder"
+					elif r > 0.96:
+						o = "bush"
+					elif r > 0.94:
+						o = "flower"
+					elif r > 0.935:
+						o = "berry_o"
+					elif r > 0.93:
+						o = "log"
+				ME:
+					if r < 0.16:
+						o = "flower"
+					elif r < 0.18:
+						o = "berry_r"
+					elif grid_ok and r > 0.97:
+						o = "apple"
+				ST:
+					if grid_ok and r < 0.3:
+						o = "boulder"
+					elif r < 0.2:
+						o = "rock"
+					elif r > 0.985 and dist > 45.0:
+						o = "ore"
+					elif r > 0.97 and grid_ok:
+						o = "pine"
+				SA:
+					if r < 0.03:
+						o = "rock"
+				SW:
+					if r < 0.08:
+						o = "bush2"
+					elif grid_ok and r < 0.14:
+						o = "tree2"
+					elif r > 0.97:
+						o = "mushroom"
+			# seltene Schatztruhen, häufiger und reicher je weiter draußen
+			if o == "" and k != SA and dist > 30.0 and r > 0.9995 - minf(dist / 400000.0, 0.0006):
+				o = "chest"
+			if o == "":
+				continue
+			if o == "bush":
+				v = v % g.BUSH_CELLS.size()
+			elif o == "flower":
+				v = v % g.FLOWER_CELLS.size()
+			elif o == "stump":
+				v = v % g.STUMP_CELLS.size()
+			var idx := objs.size()
+			var st = rem.get(idx, null)
+			var ob := {"k": o, "p": p, "v": v, "shake": 0.0, "hp": _hp_of(o), "ripe": true, "i": idx, "ck": key, "snow": true}
+			if st != null:
+				if int(st) < 0:
+					objs.append({"k": "", "i": idx})
+					continue
+				ob["ripe"] = int(g.day) - int(st) >= 3
+			objs.append(ob)
+	var c := {"tiles": tiles, "objs": objs}
+	chunks[ck] = c
+	if not explored.has(key):
+		explored[key] = true
+	if chunks.size() > 90:
+		_evict(ck)
+	return c
+
+
+func _hp_of(o: String) -> int:
+	match o:
+		"tree1", "tree2", "apple", "ftree":
+			return 4
+		"pine":
+			return 3
+		"boulder":
+			return 5
+		"ore":
+			return 6
+		"rock", "stump", "log", "bush2":
+			return 2
+	return 1
+
+
+func _evict(keep: Vector2i) -> void:
+	var far: Array = []
+	for ck in chunks.keys():
+		if absi((ck as Vector2i).x - keep.x) > 4 or absi((ck as Vector2i).y - keep.y) > 4:
+			far.append(ck)
+	for ck in far:
+		chunks.erase(ck)
+
+
+# ---------------------------------------------------------------- Abfragen
+
+func tile_of(p: Vector2) -> Vector2i:
+	var l := p - ORIGIN
+	return Vector2i(floori(l.x / T), floori(l.y / T))
+
+
+func blocked(p: Vector2) -> bool:
+	var t := tile_of(p)
+	if kind_at(t.x, t.y) == WA:
+		return true
+	var bk: Dictionary = blocks.get("%d,%d" % [t.x, t.y], {})
+	if not bk.is_empty() and bk.has("o") and _bdef(str(bk["o"]))[5]:
+		return true
+	# Waldtor-Pfosten
+	var gp := gate_pos()
+	if absf(p.y - gp.y) < 5.0 and absf(absf(p.x - gp.x) - 22.0) < 5.0:
+		return true
+	for ob in _objs_near(p, 1):
+		if ob["k"] == "" or not SOLID_K.has(str(ob["k"])):
+			continue
+		var op: Vector2 = ob["p"]
+		var rr := 7.0 if TREES.has(str(ob["k"])) or ob["k"] == "boulder" else 5.0
+		if absf(p.x - op.x) < rr and absf(p.y - op.y) < 4.0:
+			return true
+	for poi in _pois_near(p):
+		if poi["t"] == "cave" and absf(p.x - poi["p"].x) < 16.0 and p.y < poi["p"].y + 2.0 and p.y > poi["p"].y - 10.0:
+			return true
+	for f in _fires_near(p, 1):
+		var fp: Vector2 = f["p"]
+		if p.distance_to(fp) < 7.0:
+			return true
+		if p.distance_to(fp + Vector2(22, -2)) < 7.0:
+			return true
+	return false
+
+
+func _objs_near(p: Vector2, rad: int) -> Array:
+	var t := tile_of(p)
+	var ck := Vector2i(floori(float(t.x) / CS), floori(float(t.y) / CS))
+	var out: Array = []
+	for dy in range(-rad, rad + 1):
+		for dx in range(-rad, rad + 1):
+			var c := _chunk(ck + Vector2i(dx, dy))
+			for ob in c["objs"]:
+				if ob["k"] != "" and (ob["p"] as Vector2).distance_to(p) < 40.0 + 512.0 * float(rad > 1):
+					out.append(ob)
+	return out
+
+
+func _fires_near(p: Vector2, rad: int) -> Array:
+	var t := tile_of(p)
+	var rx := floori(float(t.x) / RS)
+	var ry := floori(float(t.y) / RS)
+	var out: Array = []
+	for dy in range(-rad, rad + 1):
+		for dx in range(-rad, rad + 1):
+			var ft := fire_tile(rx + dx, ry + dy)
+			if ft.x < -9000:
+				continue
+			var key := "%d,%d" % [rx + dx, ry + dy]
+			out.append({"key": key, "t": ft, "p": ORIGIN + Vector2(ft.x * T + 8, ft.y * T + 10), "rx": rx + dx, "ry": ry + dy})
+	return out
+
+
+func gate_pos() -> Vector2:
+	return ORIGIN + Vector2(SPAWN.x * T + 8, SPAWN.y * T - 10)
+
+
+func spawn_pos() -> Vector2:
+	return ORIGIN + Vector2(SPAWN.x * T + 8, SPAWN.y * T + 14)
+
+
+func fire_name(rx: int, ry: int) -> String:
+	var h := _h(rx, ry, 4242)
+	var a := ["Moosbach", "Fuchsbau", "Eulenfels", "Birkenhain", "Nebelsee", "Sonnenhang", "Hirschruh", "Wolfsklamm", "Beerengrund",
+		"Pilzlichtung", "Bärenhöhle", "Silberquelle", "Krähenwald", "Distelfeld", "Elfenring", "Kieselufer", "Harzwald", "Wildrosen"]
+	var b := ["Lager am", "Lager bei der", "Rast am", "Feuer am", "Lager im"]
+	var nm: String = a[h % a.size()]
+	return "%s %s" % ["Lager", nm] if (h >> 5) % 3 != 0 else "%s-Rast" % nm
+
+
+# ---------------------------------------------------------------- Ablauf
+
+func enter() -> void:
+	g.area = "wild"
+	g.player = spawn_pos()
+	g.face = Vector2.DOWN
+	g._apply_cam_limits_to(g.cam)
+	g.cam.position = g.player
+	g.cam.reset_smoothing()
+
+
+func update(delta: float) -> void:
+	flash = maxf(0.0, flash - delta * 2.0)
+	_update_mobs(delta)
+	var t := tile_of(g.player)
+	far_tiles = maxi(far_tiles, int(Vector2(t).length()))
+	for ck in chunks.keys():
+		for ob in chunks[ck]["objs"]:
+			if float(ob.get("shake", 0.0)) > 0.0:
+				ob["shake"] = maxf(0.0, float(ob["shake"]) - delta)
+	if build_on:
+		if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not g.menu_open:
+			var bt := tile_of(g.get_global_mouse_position())
+			if bt != _last_build and g.hud.hit_at(g.get_viewport().get_mouse_position()).is_empty():
+				_last_build = bt
+				place(bt)
+		elif Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not g.menu_open:
+			var rt := tile_of(g.get_global_mouse_position())
+			if rt != _last_build:
+				_last_build = rt
+				remove_block(rt)
+		else:
+			_last_build = Vector2i(999999, 999999)
+		return
+	# Maustaste halten: weiterhacken/-schlagen
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not g.menu_open and g.dlg.is_empty() and g.act_anim == "":
+		hold_t += delta
+		if hold_t > 0.3:
+			var tid: String = g._tool_id(g.selected) if g.selected < g.TOOLS.size() else ""
+			if tid == "axe" or tid == "pick":
+				var ob := _target()
+				if not ob.is_empty() or not _mob_target().is_empty():
+					interact(true)
+			elif not _mob_target().is_empty():
+				interact(true)
+	else:
+		hold_t = 0.0
+	# Ende des Weges zum Hof
+	if g.player.distance_to(gate_pos() + Vector2(0, -2)) < 10.0 and g.face.y < 0.0:
+		leave()
+
+
+func leave() -> void:
+	g.area = "farm"
+	g.player = g.wild_gate_pos() + Vector2(0, -16)
+	g.face = Vector2.UP
+	g._apply_cam_limits_to(g.cam)
+	g.cam.position = g.player
+	g.cam.reset_smoothing()
+	g._play("cz_shop_door_bell", -10.0, 0.8)
+
+
+func _aim_point() -> Vector2:
+	if g.aim_mouse and not g.pad_mode:
+		var mp: Vector2 = g.get_global_mouse_position()
+		var d: Vector2 = mp - g.player
+		if d.length() > 2.0:
+			return g.player + d.normalized() * minf(d.length(), 22.0)
+	return g.player + (g.face as Vector2) * 14.0 + Vector2(0, -4)
+
+
+func _target() -> Dictionary:
+	var ap := _aim_point()
+	var best: Dictionary = {}
+	var bd := 18.0
+	for ob in _objs_near(g.player, 1):
+		if ob["k"] == "" or ob["k"] == "flower":
+			continue
+		var d: float = (ob["p"] as Vector2).distance_to(ap)
+		if d < bd:
+			bd = d
+			best = ob
+	return best
+
+
+func _fire_target() -> Dictionary:
+	for f in _fires_near(g.player, 1):
+		if (f["p"] as Vector2).distance_to(g.player) < 30.0 or (f["p"] + Vector2(22, -2) as Vector2).distance_to(g.player) < 18.0:
+			return f
+	return {}
+
+
+func hint() -> String:
+	if g.player.distance_to(gate_pos()) < 30.0:
+		return "Nach oben: zurück zum Hof"
+	var poi := _poi_target()
+	if not poi.is_empty():
+		if poi["t"] == "cave":
+			return "E - %s betreten" % CAVES[poi["kind"]][0]
+		if poi["t"] == "nest":
+			return "Boss-Nest: %s" % ("besiegt - hier ist es ruhig" if nests_done.has(poi["key"]) else "Vorsicht!")
+	var f := _fire_target()
+	if not f.is_empty():
+		var st: Dictionary = fires.get(f["key"], {})
+		if not bool(st.get("lit", false)):
+			return "E - Lagerfeuer entzünden (%s)" % fire_name(f["rx"], f["ry"])
+		return "E - Lagerplatz: Truhe, Portal (%s)" % str(st.get("name", ""))
+	var ob := _target()
+	if ob.is_empty():
+		return ""
+	match str(ob["k"]):
+		"mushroom":
+			return "E - Pilz sammeln"
+		"berry_r", "berry_o":
+			return "E - Beeren pflücken" if bool(ob["ripe"]) else "Beeren wachsen nach (Axt: Busch entfernen)"
+		"chest":
+			return "E - Schatztruhe öffnen"
+		"boulder", "rock", "ore":
+			return "Spitzhacke (4): abbauen"
+	return ""
+
+
+func interact(from_hold: bool = false) -> void:
+	var mb := _mob_target()
+	if not mb.is_empty():
+		attack(mb)
+		return
+	if not from_hold:
+		var bt := tile_of(_aim_point())
+		var bb: Dictionary = blocks.get("%d,%d" % [bt.x, bt.y], {})
+		if bb.get("o", "") == "chest":
+			g.menu_open = true
+			g.menu_page = "vault"
+			g.vlt.tab = 0
+			g._play("chest", -6.0)
+			return
+		if bb.get("o", "") == "bed":
+			g.sleep_in_bed()
+			return
+		var poi := _poi_target()
+		if not poi.is_empty():
+			_poi_use(poi)
+			return
+		var f := _fire_target()
+		if not f.is_empty():
+			_fire_menu(f)
+			return
+	var ob := _target()
+	if ob.is_empty():
+		return
+	var k: String = ob["k"]
+	var p: Vector2 = ob["p"]
+	var tid: String = g._tool_id(g.selected) if g.selected < g.TOOLS.size() else ""
+	if k == "mushroom":
+		var roll := randf()
+		if roll < 0.12:
+			g.forage["steinpilz"] = int(g.forage["steinpilz"]) + 1
+			g._say("Ein Steinpilz!")
+		elif roll < 0.3:
+			g.forage["pfifferling"] = int(g.forage["pfifferling"]) + 1
+			g._say("Pfifferlinge gefunden")
+		else:
+			g.forage["pilz"] = int(g.forage["pilz"]) + 1
+			g._say("+1 Pilz")
+		_take(ob)
+		g._play("harvest", -6.0, 1.3)
+		g._burst(p + Vector2(0, -4), "leaf")
+		g.act_anim = "doing"
+		g.act_t = 0.0
+		return
+	if (k == "berry_r" or k == "berry_o") and bool(ob["ripe"]) and tid != "axe":
+		var n := 2 + randi() % 3
+		g.forage["obst"] = int(g.forage["obst"]) + n
+		g._say("+%d Beeren" % n)
+		ob["ripe"] = false
+		_mark(ob, int(g.day))
+		g._play("harvest", -6.0, 1.2)
+		g._burst(p + Vector2(0, -10), "leaf")
+		g.act_anim = "doing"
+		g.act_t = 0.0
+		return
+	if k == "chest":
+		_open_chest(ob)
+		return
+	var need := ""
+	if TREES.has(k) or k in ["stump", "log", "bush2", "berry_r", "berry_o", "bush"]:
+		need = "axe"
+	elif k in ["boulder", "rock", "ore"]:
+		need = "pick"
+	if need == "":
+		return
+	if tid != need:
+		g._say("Dafür brauchst du die %s" % ("Axt (3)" if need == "axe" else "Spitzhacke (4)"))
+		return
+	var dmg: int = int(g.tool_lv[need])
+	ob["hp"] = int(ob["hp"]) - dmg
+	ob["shake"] = 0.35
+	g.face = ((p - g.player) as Vector2).normalized() if p.distance_to(g.player) > 1.0 else g.face
+	g.face_left = p.x < g.player.x
+	g.act_anim = "axe" if need == "axe" else "mining"
+	g.act_t = 0.0
+	g._play("chop" if need == "axe" else "stone", -2.0, randf_range(0.9, 1.1))
+	if need == "axe":
+		g._burst(p + Vector2(0, -8), "chip")
+		if TREES.has(k):
+			g._burst(p + Vector2(0, -26), "leaf")
+	else:
+		g._burst(p + Vector2(0, -6), "stone")
+	if int(ob["hp"]) > 0:
+		return
+	var dist := Vector2(tile_of(p)).length()
+	var bonus := 1.0 + minf(dist / 300.0, 2.0)
+	if need == "axe":
+		var w: int = int(g.WOOD_DROP.get(k, 2) * bonus)
+		g.wood += w
+		var msg := "+%d Holz" % w
+		if TREES.has(k) and randf() < 0.14:
+			var sk: String = g.CROP_KEYS[randi() % 7]
+			g.seeds[sk] = int(g.seeds.get(sk, 0)) + 1 + randi() % 2
+			msg += " und Samen (%s)" % g.CROPS[sk]["name"]
+		if k == "apple":
+			g.forage["obst"] = int(g.forage["obst"]) + 3
+			msg += " und 3 Äpfel"
+		g._say(msg)
+		g.shake_t = 0.25
+		g._burst(p + Vector2(0, -18), "fall")
+		if TREES.has(k):
+			g._stat_add("baeume", 1)
+	else:
+		var s := int((8 if k == "boulder" else (5 if k == "ore" else 3)) * bonus)
+		g.stone += s
+		var msg2 := "+%d Stein" % s
+		var ore_ch := 0.15 + minf(dist / 400.0, 0.5) + (0.6 if k == "ore" else 0.0)
+		if randf() < ore_ch:
+			var tier := clampi(1 + int(dist / 120.0), 1, 4)
+			var oid: String = g.ItemsScript.ore_of_tier(tier, randi())
+			g.add_ore(oid, 1 + (1 if k == "ore" else 0))
+			msg2 += " und Erz (%s)" % g.ItemsScript.ORES[oid][0]
+		if randf() < minf(dist / 2000.0, 0.15):
+			g.forage["juwel"] = int(g.forage["juwel"]) + 1
+			msg2 += " und ein Juwel!"
+		g._say(msg2)
+		g._stat_add("steine", 1)
+	g._fx(p + Vector2(0, -10))
+	_take(ob)
+
+
+func _mark(ob: Dictionary, tag: int) -> void:
+	var key: String = ob["ck"]
+	if not removed.has(key):
+		removed[key] = {}
+	removed[key][int(ob["i"])] = tag
+
+
+func _take(ob: Dictionary) -> void:
+	_mark(ob, -1)
+	ob["k"] = ""
+
+
+func _open_chest(ob: Dictionary) -> void:
+	var p: Vector2 = ob["p"]
+	var dist := Vector2(tile_of(p)).length()
+	var coins := 40 + randi() % 60 + int(dist * 0.4)
+	g.coins += coins
+	var parts := ["%d Münzen" % coins]
+	if randf() < 0.45:
+		g.portal_scrolls += 1
+		parts.append("Portal-Schriftrolle")
+	if randf() < 0.5:
+		var sk: String = g.CROP_KEYS[randi() % 12]
+		g.seeds[sk] = int(g.seeds.get(sk, 0)) + 3
+		parts.append("3 Samen (%s)" % g.CROPS[sk]["name"])
+	if dist > 80.0 and randf() < 0.5:
+		g.forage["juwel"] = int(g.forage["juwel"]) + 1 + int(dist / 200.0)
+		parts.append("Juwelen")
+	g._say("Schatztruhe: " + ", ".join(parts))
+	g._play("chest", -2.0)
+	g._holy(p)
+	g._burst(p + Vector2(0, -10), "sparkle")
+	g._stat_add("wildtruhen", 1)
+	_take(ob)
+
+
+# ---------------------------------------------------------------- Lagerplätze
+
+func _fire_menu(f: Dictionary) -> void:
+	var key: String = f["key"]
+	var st: Dictionary = fires.get(key, {})
+	if not bool(st.get("lit", false)):
+		fires[key] = {"lit": true, "portal": false, "name": fire_name(f["rx"], f["ry"]), "t": [f["t"].x, f["t"].y]}
+		g._say("Lagerfeuer entzündet: %s. Die Truhe hier ist mit deiner Haustruhe verbunden." % fire_name(f["rx"], f["ry"]))
+		g._play("powerup", -8.0, 1.3)
+		g._burst(f["p"] + Vector2(0, -10), "sparkle")
+		g._ring(f["p"], Color(1.0, 0.7, 0.3), 0.6, 4.0, 40.0)
+		g._stat_add("lagerfeuer", 1)
+		return
+	var ch: Array = [{"label": "Truhe öffnen (mit Haustruhe verbunden)", "wild": "chest"}]
+	if bool(st.get("portal", false)):
+		ch.append({"label": "Portal: nach Hause teleportieren", "wild": "home"})
+	else:
+		ch.append({"label": "Portal erschaffen (1 Portal-Schriftrolle, du hast %d)" % g.portal_scrolls, "wild": "make", "key": key})
+	ch.append({"label": "Weiter erkunden", "bye": true})
+	g.dlg = {"npc": "wild", "title": str(st.get("name", "Lagerplatz")), "lines": [_fire_line(st)], "i": 0, "t": 99.0, "after": "", "choices": ch, "sel": 0}
+
+
+func _fire_line(st: Dictionary) -> String:
+	if bool(st.get("portal", false)):
+		return "Das Portal knistert leise. Von hier kommst du jederzeit nach Hause - und vom Portalstein am Haus wieder hierher."
+	return "Ein gemütlicher Lagerplatz. Mit einer Portal-Schriftrolle verbindest du ihn mit dem Portalstein an deinem Haus."
+
+
+func dlg_action(opt: Dictionary) -> void:
+	var a: String = opt["wild"]
+	g.dlg = {}
+	match a:
+		"chest":
+			g.menu_open = true
+			g.menu_page = "vault"
+			g.vlt.tab = 0
+			g._play("chest", -6.0)
+		"make":
+			if g.portal_scrolls <= 0:
+				g._say("Du brauchst eine Portal-Schriftrolle (beim Händler oder in Schatztruhen)")
+				g._play("nope", -6.0)
+				return
+			g.portal_scrolls -= 1
+			var key: String = opt["key"]
+			fires[key]["portal"] = true
+			g._say("Portal erschaffen! %s ist jetzt mit dem Portalstein am Haus verbunden." % str(fires[key]["name"]))
+			g._play("powerup", -2.0, 0.8)
+			g._holy(g.player)
+			flash = 1.0
+		"home":
+			g.teleport_home()
+		"goto":
+			teleport_to(str(opt["key"]))
+
+
+func portal_list() -> Array:
+	var out: Array = []
+	for key in fires.keys():
+		if bool(fires[key].get("portal", false)):
+			out.append(key)
+	return out
+
+
+func teleport_to(key: String) -> void:
+	var st: Dictionary = fires[key]
+	var ta: Array = st["t"]
+	g.area = "wild"
+	g.player = ORIGIN + Vector2(int(ta[0]) * T + 8, int(ta[1]) * T + 30)
+	g.face = Vector2.UP
+	g._apply_cam_limits_to(g.cam)
+	g.cam.position = g.player
+	g.cam.reset_smoothing()
+	flash = 1.0
+	g._play("powerup", -4.0, 1.4)
+	g._holy(g.player)
+	g._say("Willkommen zurück am %s" % str(st["name"]))
+
+
+func lights() -> Array:
+	var out: Array = []
+	var pt := tile_of(g.player)
+	for key in blocks.keys():
+		if blocks[key].get("o", "") == "torch":
+			var ps: PackedStringArray = str(key).split(",")
+			var tt := Vector2i(int(ps[0]), int(ps[1]))
+			if absi(tt.x - pt.x) < 30 and absi(tt.y - pt.y) < 20 and out.size() < 10:
+				out.append([ORIGIN + Vector2(tt.x * T + 8, tt.y * T - 4), 80.0, 1.0, Color(1.0, 0.7, 0.35)])
+	for f in _fires_near(g.player, 1):
+		if bool(fires.get(f["key"], {}).get("lit", false)):
+			out.append([f["p"] + Vector2(0, -8), 110.0, 1.2, Color(1.0, 0.7, 0.35)])
+	return out
+
+
+# ---------------------------------------------------------------- Zeichnen
+
+func _gt(n: String) -> Texture2D:
+	if not _gtex.has(n):
+		_gtex[n] = load("res://assets/dungeon/ground_%s.png" % n)
+	return _gtex[n]
+
+
+func draw(view: Rect2) -> void:
+	var gx0 := floori((view.position.x - ORIGIN.x) / T) - 1
+	var gy0 := floori((view.position.y - ORIGIN.y) / T) - 1
+	var gx1 := floori((view.end.x - ORIGIN.x) / T) + 1
+	var gy1 := floori((view.end.y - ORIGIN.y) / T) + 1
+	var sn: int = g.season
+	var gm: Color = g.GRASS_MODS[sn]
+	for ty in range(gy0, gy1 + 1):
+		for tx in range(gx0, gx1 + 1):
+			var k := kind_at(tx, ty)
+			var pos := ORIGIN + Vector2(tx * T, ty * T)
+			var h := _h(tx, ty, 7)
+			if k == WA:
+				continue   # Wasser zeichnet water_fx dahinter
+			match k:
+				SA:
+					g.draw_texture_rect_region(_gt("shore"), Rect2(pos, Vector2(T, T)), Rect2(float(posmod(tx, 6)) * 16.0, float(posmod(ty, 6)) * 16.0, 16, 16),
+							Color(1, 1, 1) if sn != 3 else Color(0.95, 0.97, 1.03))
+				ST:
+					g.draw_texture_rect_region(_gt("graveyard"), Rect2(pos, Vector2(T, T)), Rect2(float(posmod(tx, 6)) * 16.0, float(posmod(ty, 6)) * 16.0, 16, 16),
+							Color(1.15, 1.1, 1.0))
+				_:
+					var gc: Vector2i = g.GRASS_PLAIN[h % 4] if h % 10 < 7 else g.GRASS_DECO[h % 4]
+					var mod := gm
+					if k == FO:
+						mod = gm * Color(0.78, 0.86, 0.74)
+					elif k == SW:
+						mod = gm * Color(0.7, 0.8, 0.65)
+					elif k == ME:
+						mod = gm * Color(1.06, 1.04, 0.9)
+					g.draw_texture_rect_region(g.TEX_TILESET, Rect2(pos, Vector2(T, T)), Rect2(gc.x, gc.y, 16, 16), mod)
+					if k == ME and sn != 3 and h % 3 == 0:
+						var fc: Color = [Color(1, 0.85, 0.3), Color(1, 0.5, 0.6), Color(0.75, 0.6, 1.0), Color(1, 1, 1)][h % 4]
+						g.draw_rect(Rect2(pos + Vector2(2 + h % 11, 3 + (h >> 4) % 10), Vector2(2, 2)), fc)
+					if k == SW and h % 5 == 0:
+						g.draw_set_transform(pos + Vector2(8, 9), 0.0, Vector2(1.0, 0.45))
+						g.draw_circle(Vector2.ZERO, 5.0, Color(0.25, 0.4, 0.45, 0.65))
+						g.draw_set_transform(Vector2.ZERO)
+			# Ufer: nasser Rand neben Wasser
+			if kind_at(tx, ty - 1) == WA:
+				g.draw_rect(Rect2(pos.x, pos.y, T, 2), Color(0.9, 0.97, 1.0, 0.5 + 0.2 * sin(g.anim_t * 2.0 + tx)))
+			if kind_at(tx, ty + 1) == WA:
+				g.draw_rect(Rect2(pos.x, pos.y + T - 2, T, 2), Color(0.2, 0.3, 0.2, 0.35))
+	g._draw_ground_macro(view)
+	# Böden aus dem Baumodus
+	for ty in range(gy0, gy1 + 1):
+		for tx in range(gx0, gx1 + 1):
+			var bk: Dictionary = blocks.get("%d,%d" % [tx, ty], {})
+			if bk.has("f"):
+				_draw_floor(str(bk["f"]), ORIGIN + Vector2(tx * T, ty * T), tx, ty)
+	# Weg vom Tor nach unten
+	for k in 8:
+		var pp := ORIGIN + Vector2(SPAWN.x * T, (SPAWN.y + k - 1) * T)
+		g.draw_rect(Rect2(pp + Vector2(2, 0), Vector2(12, T)), Color(0.7, 0.52, 0.34, 0.75 - k * 0.08))
+
+
+func collect(view: Rect2, ents: Array) -> void:
+	var grown := view.grow(70.0)
+	var t0 := tile_of(view.position)
+	var t1 := tile_of(view.end)
+	for cy in range(floori(float(t0.y - 4) / CS), floori(float(t1.y + 4) / CS) + 1):
+		for cx in range(floori(float(t0.x - 4) / CS), floori(float(t1.x + 4) / CS) + 1):
+			var c := _chunk(Vector2i(cx, cy))
+			for ob in c["objs"]:
+				if ob["k"] == "":
+					continue
+				var p: Vector2 = ob["p"]
+				if grown.has_point(p):
+					ents.append([p.y, 90, ob])
+	for f in _fires_near(g.player, 1):
+		var fp: Vector2 = f["p"]
+		if grown.has_point(fp):
+			ents.append([fp.y, 91, f])
+	for poi in _pois_near(g.player):
+		if grown.has_point(poi["p"]):
+			ents.append([(poi["p"] as Vector2).y - 2.0, 93, poi])
+	for m in mobs:
+		if grown.has_point(m["p"]):
+			ents.append([(m["p"] as Vector2).y, 94, m])
+	if grown.has_point(gate_pos()):
+		ents.append([gate_pos().y, 92, {}])
+	var bt0 := tile_of(grown.position)
+	var bt1 := tile_of(grown.end)
+	for key in blocks.keys():
+		var bk: Dictionary = blocks[key]
+		if not bk.has("o"):
+			continue
+		var parts2: PackedStringArray = str(key).split(",")
+		var tx := int(parts2[0])
+		var ty := int(parts2[1])
+		if tx < bt0.x or tx > bt1.x or ty < bt0.y or ty > bt1.y:
+			continue
+		ents.append([ORIGIN.y + ty * T + T - 1.0, 95, [tx, ty, str(bk["o"])]])
+
+
+func draw_ent(kind: int, d) -> void:
+	if kind == 90:
+		var ob: Dictionary = d
+		var k: String = ob["k"]
+		if k == "chest":
+			_draw_chest(ob["p"])
+		elif k == "ore":
+			_draw_ore(ob["p"], int(ob["v"]))
+		else:
+			g._draw_decor(ob)
+	elif kind == 91:
+		_draw_fire(d)
+	elif kind == 92:
+		_draw_gate()
+	elif kind == 93:
+		_draw_poi(d)
+	elif kind == 94:
+		_draw_mob(d)
+	elif kind == 95:
+		_draw_block(str(d[2]), int(d[0]), int(d[1]))
+
+
+func _draw_chest(p: Vector2) -> void:
+	g.draw_set_transform(p, 0.0, Vector2(1.0, 0.4))
+	g.draw_circle(Vector2.ZERO, 8.0, Color(0, 0, 0, 0.3))
+	g.draw_set_transform(Vector2.ZERO)
+	var r := Rect2(p.x - 8, p.y - 12, 16, 12)
+	g.draw_rect(r.grow(1.0), Color(0.2, 0.12, 0.08))
+	g.draw_rect(r, Color(0.62, 0.38, 0.18))
+	g.draw_rect(Rect2(r.position, Vector2(16, 4)), Color(0.75, 0.48, 0.24))
+	g.draw_rect(Rect2(r.position.x, r.position.y + 4, 16, 1), Color(0.3, 0.18, 0.1))
+	g.draw_rect(Rect2(p.x - 1.5, p.y - 9, 3, 4), Color(1.0, 0.82, 0.3))
+	var s := 0.5 + 0.5 * sin(g.anim_t * 4.0 + p.x)
+	g.draw_rect(Rect2(p.x + 4, p.y - 16 - s * 3.0, 1, 3), Color(1, 1, 0.85, 0.8))
+
+
+func _draw_ore(p: Vector2, v: int) -> void:
+	g.draw_set_transform(p, 0.0, Vector2(1.0, 0.4))
+	g.draw_circle(Vector2.ZERO, 9.0, Color(0, 0, 0, 0.3))
+	g.draw_set_transform(Vector2.ZERO)
+	# Polygone lokal zeichnen (große Weltkoordinaten machen die Dreieckszerlegung ungenau)
+	g.draw_set_transform(p.round())
+	g.draw_colored_polygon(PackedVector2Array([Vector2(-9, 0), Vector2(-7, -9), Vector2(-1, -13), Vector2(7, -10), Vector2(9, 0)]), Color(0.42, 0.42, 0.48))
+	g.draw_colored_polygon(PackedVector2Array([Vector2(-7, -9), Vector2(-1, -13), Vector2(3, -8), Vector2(-4, -6)]), Color(0.58, 0.58, 0.64))
+	g.draw_set_transform(Vector2.ZERO)
+	var oc: Color = [Color(1.0, 0.6, 0.3), Color(0.8, 0.85, 1.0), Color(1.0, 0.85, 0.3), Color(0.5, 1.0, 0.8)][v % 4]
+	for q in 4:
+		var op := p + Vector2(-5 + q * 3, -4 - (q * 5) % 7)
+		g.draw_rect(Rect2(op, Vector2(2, 2)), oc)
+		if int(g.anim_t * 2.0 + q) % 5 == 0:
+			g.draw_rect(Rect2(op - Vector2(1, 1), Vector2(4, 4)), Color(oc.r, oc.g, oc.b, 0.35))
+
+
+func _draw_fire(f: Dictionary) -> void:
+	var p: Vector2 = f["p"]
+	var st: Dictionary = fires.get(f["key"], {})
+	var lit := bool(st.get("lit", false))
+	# Steinkreis
+	for q in 8:
+		var a := float(q) / 8.0 * TAU
+		var sp := p + Vector2(cos(a) * 9.0, sin(a) * 4.0)
+		g.draw_circle(sp, 2.5, Color(0.35, 0.33, 0.36))
+		g.draw_circle(sp + Vector2(-0.5, -0.8), 1.5, Color(0.6, 0.58, 0.62))
+	if lit:
+		var ff := int(g.anim_t * 7.0) % 3
+		g.draw_texture_rect_region(g.TEX_CAMPFIRE, Rect2(p.x - 8, p.y - 26, 16, 32), Rect2(ff * 16, 0, 16, 32))
+		g.draw_circle(p + Vector2(0, -8), 16.0 + sin(g.anim_t * 9.0), Color(1.0, 0.6, 0.25, 0.1))
+		if randf() < 0.12:
+			g._puff(p + Vector2(randf_range(-3, 3), -18), Color(1.0, 0.65, 0.25), Vector2(randf_range(-5, 5), -24), 0.8, 1.0, -0.8)
+	else:
+		for q in 3:
+			g.draw_line(p + Vector2(-6 + q * 4, -1), p + Vector2(-2 + q * 2, -6), Color(0.45, 0.3, 0.18), 2.0)
+	# Truhe daneben (verbunden mit der Haustruhe)
+	_draw_chest(p + Vector2(22, -2))
+	if lit:
+		g.draw_circle(p + Vector2(22, -10), 3.0 + sin(g.anim_t * 3.0), Color(0.6, 0.9, 1.0, 0.25))
+	# Portal-Bogen, wenn verbunden
+	if bool(st.get("portal", false)):
+		var pp := p + Vector2(-26, 0)
+		var pul := 0.6 + 0.4 * sin(g.anim_t * 2.5)
+		for sx in [-9.0, 7.0]:
+			g.draw_rect(Rect2(pp.x + sx, pp.y - 24, 3, 24), Color(0.5, 0.48, 0.56))
+		g.draw_rect(Rect2(pp.x - 10, pp.y - 27, 21, 4), Color(0.5, 0.48, 0.56))
+		for q in 5:
+			g.draw_rect(Rect2(pp.x - 6 + q, pp.y - 23 + q, 13 - q * 2, 23 - q), Color(0.55, 0.75, 1.0, (0.08 + q * 0.05) * pul))
+	# Schild mit Namen
+	if lit and g.player.distance_to(p) < 80.0:
+		var nm: String = str(st.get("name", ""))
+		var f2: Font = g.hud.world_font()
+		var w := f2.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7).x + 8.0
+		var r := Rect2(p.x - w * 0.5, p.y - 42, w, 10)
+		g.draw_rect(r, Color(0.06, 0.06, 0.09, 0.75))
+		g.draw_rect(Rect2(r.position.x, r.end.y - 1, r.size.x, 1), Color(1.0, 0.75, 0.35, 0.8))
+		g.draw_string(f2, Vector2(r.position.x, r.position.y + 7.5), nm, HORIZONTAL_ALIGNMENT_CENTER, w, 7, Color(1.0, 0.93, 0.8))
+
+
+func _draw_gate() -> void:
+	var p := gate_pos()
+	for sx in [-24.0, 20.0]:
+		g.draw_rect(Rect2(p.x + sx, p.y - 30, 5, 32), Color(0.36, 0.22, 0.13))
+		g.draw_rect(Rect2(p.x + sx + 1, p.y - 30, 2, 32), Color(0.55, 0.36, 0.2))
+	g.draw_rect(Rect2(p.x - 27, p.y - 34, 55, 6), Color(0.36, 0.22, 0.13))
+	g.draw_rect(Rect2(p.x - 26, p.y - 33, 53, 2), Color(0.62, 0.42, 0.24))
+	var f2: Font = g.hud.world_font()
+	g.draw_rect(Rect2(p.x - 18, p.y - 46, 37, 11), Color(0.62, 0.42, 0.24))
+	g.draw_string(f2, Vector2(p.x - 18, p.y - 37.5), "Zum Hof", HORIZONTAL_ALIGNMENT_CENTER, 37, 7, Color(0.25, 0.14, 0.08))
+
+
+# ---------------------------------------------------------------- Wasser für water_fx
+
+func water_tiles(view: Rect2) -> Array:
+	var out: Array = []
+	var gx0 := floori((view.position.x - ORIGIN.x) / T) - 1
+	var gy0 := floori((view.position.y - ORIGIN.y) / T) - 1
+	var gx1 := floori((view.end.x - ORIGIN.x) / T) + 1
+	var gy1 := floori((view.end.y - ORIGIN.y) / T) + 1
+	for ty in range(gy0, gy1 + 1):
+		for tx in range(gx0, gx1 + 1):
+			if kind_at(tx, ty) == WA:
+				out.append(Vector2i(tx, ty))
+	return out
+
+
+var _depth := {}
+func water_depth(tx: int, ty: int) -> float:
+	var key := Vector2i(tx, ty)
+	if _depth.has(key):
+		return _depth[key]
+	if _depth.size() > 6000:
+		_depth.clear()
+	var best := 4.0
+	for dy in range(-3, 4):
+		for dx in range(-3, 4):
+			if kind_at(tx + dx, ty + dy) != WA:
+				best = minf(best, sqrt(float(dx * dx + dy * dy)))
+	var dv := clampf((best - 0.7) / 3.0, 0.0, 1.0)
+	_depth[key] = dv
+	return dv
+
+
+# ---------------------------------------------------------------- Speichern
+
+func save() -> Dictionary:
+	return {"seed": seed_v, "removed": removed, "fires": fires, "explored": explored.size(), "far": far_tiles, "nests": nests_done.keys(), "blocks": blocks}
+
+
+func load_from(d: Dictionary) -> void:
+	seed_v = int(d.get("seed", seed_v))
+	_init_noise()
+	removed = {}
+	var rm: Dictionary = d.get("removed", {})
+	for key in rm.keys():
+		var inner := {}
+		for ik in (rm[key] as Dictionary).keys():
+			inner[int(ik)] = int(rm[key][ik])
+		removed[key] = inner
+	fires = d.get("fires", {})
+	far_tiles = int(d.get("far", 0))
+	blocks = {}
+	var bl: Dictionary = d.get("blocks", {})
+	for bk in bl.keys():
+		blocks[str(bk)] = bl[bk]
+	nests_done = {}
+	for nk in d.get("nests", []):
+		nests_done[str(nk)] = true
+	mobs.clear()
+	chunks.clear()
+	explored.clear()
+	_depth.clear()
+
+
+# ---------------------------------------------------------------- Orte: Boss-Nester und Höhlen
+
+func _pois_near(p: Vector2) -> Array:
+	var t := tile_of(p)
+	var rx := floori(float(t.x) / RS)
+	var ry := floori(float(t.y) / RS)
+	var out: Array = []
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var key := "%d,%d" % [rx + dx, ry + dy]
+			var n := nest_tile(rx + dx, ry + dy)
+			if n.x > -9000:
+				var bi := _h(rx + dx, ry + dy, 77) % NEST_BOSSES.size()
+				out.append({"t": "nest", "key": key, "p": ORIGIN + Vector2(n.x * T + 8, n.y * T + 8), "boss": NEST_BOSSES[bi], "rx": rx + dx, "ry": ry + dy})
+			var c := cave_at(rx + dx, ry + dy)
+			if not c.is_empty():
+				var ct: Vector2i = c[0]
+				out.append({"t": "cave", "key": key, "kind": c[1], "p": ORIGIN + Vector2(ct.x * T + 8, ct.y * T + 12), "tile": ct})
+	return out
+
+
+func _poi_target() -> Dictionary:
+	for poi in _pois_near(g.player):
+		if poi["t"] == "cave" and (poi["p"] as Vector2).distance_to(g.player) < 26.0:
+			return poi
+		if poi["t"] == "nest" and (poi["p"] as Vector2).distance_to(g.player) < 30.0:
+			return poi
+	return {}
+
+
+func _poi_use(poi: Dictionary) -> void:
+	if poi["t"] == "cave":
+		var ct: Vector2i = poi["tile"]
+		var dist := Vector2(ct).length()
+		g.enter_wild_cave(str(poi["kind"]), _h(ct.x, ct.y, seed_v), int(dist), poi["p"] + Vector2(0, 18))
+
+
+func _draw_poi(poi: Dictionary) -> void:
+	var p: Vector2 = poi["p"]
+	if poi["t"] == "nest":
+		var done := nests_done.has(poi["key"])
+		# Knochen und Zweige im Kreis, in der Mitte Eier
+		for q in 10:
+			var a := float(q) / 10.0 * TAU
+			var bp := p + Vector2(cos(a) * 18.0, sin(a) * 8.0)
+			g.draw_line(bp - Vector2(3, 1), bp + Vector2(3, -1), Color(0.45, 0.32, 0.2), 2.0)
+			if q % 3 == 0:
+				g.draw_rect(Rect2(bp + Vector2(-2, -2), Vector2(4, 2)), Color(0.9, 0.88, 0.8))
+		g.draw_set_transform(p, 0.0, Vector2(1.0, 0.45))
+		g.draw_circle(Vector2.ZERO, 15.0, Color(0.3, 0.22, 0.14, 0.75))
+		g.draw_set_transform(Vector2.ZERO)
+		if not done:
+			for q in 3:
+				var ep := p + Vector2(-5 + q * 5, -2 - (q % 2) * 2)
+				g.draw_circle(ep, 2.6, Color(0.92, 0.9, 0.78))
+				g.draw_circle(ep + Vector2(-0.8, -0.8), 1.0, Color(1, 1, 1, 0.7))
+			var pul := 0.5 + 0.5 * sin(g.anim_t * 3.0)
+			g.draw_arc(p + Vector2(0, -1), 22.0, 0.0, TAU, 32, Color(0.9, 0.2, 0.2, 0.25 + 0.2 * pul), 1.0)
+		return
+	var kind: String = poi["kind"]
+	if kind == "legend":
+		# goldener, leuchtender Portalbogen
+		var pul2 := 0.6 + 0.4 * sin(g.anim_t * 2.2)
+		g.draw_set_transform(p.round())
+		g.draw_circle(Vector2(0, -16), 22.0 + pul2 * 3.0, Color(1.0, 0.8, 0.3, 0.08))
+		for sx in [-14.0, 10.0]:
+			g.draw_rect(Rect2(sx, -32, 5, 33), Color(0.6, 0.52, 0.36))
+			g.draw_rect(Rect2(sx + 1, -32, 2, 33), Color(0.85, 0.75, 0.5))
+		g.draw_rect(Rect2(-17, -37, 35, 6), Color(0.6, 0.52, 0.36))
+		g.draw_rect(Rect2(-16, -36, 33, 2), Color(1.0, 0.85, 0.45))
+		for q in 6:
+			g.draw_rect(Rect2(-9 + q, -30 + q, 19 - q * 2, 30 - q), Color(1.0, 0.75, 0.25, (0.08 + q * 0.06) * pul2))
+		g.draw_colored_polygon(PackedVector2Array([Vector2(0, -42), Vector2(4, -38), Vector2(0, -34), Vector2(-4, -38)]), Color(1.0, 0.9, 0.5))
+		g.draw_set_transform(Vector2.ZERO)
+		if randf() < 0.1:
+			g._puff(p + Vector2(randf_range(-8, 8), -randf_range(4, 26)), Color(1.0, 0.85, 0.4), Vector2(0, -16), 0.9, 1.0, 0.0)
+		_poi_label(p + Vector2(0, -50), "Legendäre Höhle", Color(1.0, 0.85, 0.4))
+		return
+	# Felshügel mit dunklem Eingang
+	var rc := Color(0.45, 0.43, 0.48)
+	if kind == "goblin":
+		rc = Color(0.42, 0.48, 0.36)
+	elif kind == "spider":
+		rc = Color(0.38, 0.36, 0.42)
+	g.draw_set_transform(p.round())
+	g.draw_set_transform(p.round(), 0.0, Vector2(1.0, 0.5))
+	g.draw_circle(Vector2(0, 4), 26.0, Color(0, 0, 0, 0.22))
+	g.draw_set_transform(p.round())
+	g.draw_colored_polygon(PackedVector2Array([Vector2(-26, 2), Vector2(-22, -14), Vector2(-10, -26), Vector2(6, -28), Vector2(20, -18), Vector2(26, 2)]), rc)
+	g.draw_colored_polygon(PackedVector2Array([Vector2(-22, -14), Vector2(-10, -26), Vector2(6, -28), Vector2(2, -18), Vector2(-14, -10)]), rc.lightened(0.18))
+	g.draw_colored_polygon(PackedVector2Array([Vector2(-10, 2), Vector2(-9, -10), Vector2(-4, -15), Vector2(4, -15), Vector2(9, -10), Vector2(10, 2)]), Color(0.05, 0.04, 0.06))
+	if kind == "spider":
+		for q in 4:
+			g.draw_line(Vector2(-10, -12 + q * 3), Vector2(10, -10 + q * 2), Color(0.9, 0.9, 0.95, 0.35), 1.0)
+		g.draw_line(Vector2(0, -15), Vector2(0, 0), Color(0.9, 0.9, 0.95, 0.3), 1.0)
+	elif kind == "goblin":
+		g.draw_line(Vector2(-14, 2), Vector2(-14, -16), Color(0.4, 0.28, 0.16), 2.0)
+		g.draw_circle(Vector2(-14, -18), 3.0, Color(0.9, 0.88, 0.8))
+		g.draw_rect(Rect2(-15.5, -19, 1, 1), Color(0, 0, 0))
+		g.draw_rect(Rect2(-13.5, -19, 1, 1), Color(0, 0, 0))
+	g.draw_set_transform(Vector2.ZERO)
+	_poi_label(p + Vector2(0, -36), CAVES[kind][0], Color(1, 1, 1))
+
+
+func _poi_label(p: Vector2, txt: String, col: Color) -> void:
+	if g.player.distance_to(p) > 110.0:
+		return
+	var f2: Font = g.hud.world_font()
+	var w := f2.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 7).x + 8.0
+	var r := Rect2(p.x - w * 0.5, p.y, w, 10)
+	g.draw_rect(r, Color(0.06, 0.06, 0.09, 0.75))
+	g.draw_string(f2, Vector2(r.position.x, r.position.y + 7.5), txt, HORIZONTAL_ALIGNMENT_CENTER, w, 7, col)
+
+
+# ---------------------------------------------------------------- Tiere und Monster
+
+func is_night() -> bool:
+	var dk: float = g.day_time / g.DAY_LENGTH
+	return dk > 0.7
+
+
+func _danger() -> float:
+	return 1.0 + Vector2(tile_of(g.player)).length() / 80.0
+
+
+func _update_mobs(delta: float) -> void:
+	calm_t += delta
+	if calm_t > 8.0 and g.hp < g.hp_max:
+		regen_t += delta
+		if regen_t > 6.0:
+			regen_t = 0.0
+			g.hp = mini(g.hp_max, g.hp + 1)
+	g.inv_t = maxf(0.0, g.inv_t - delta)
+	for pp in pops:
+		pp["t"] = float(pp["t"]) + delta
+	pops = pops.filter(func(x): return float(x["t"]) < 0.9)
+	# Boss-Nester wecken
+	for poi in _pois_near(g.player):
+		if poi["t"] == "nest" and not nests_done.has(poi["key"]) and (poi["p"] as Vector2).distance_to(g.player) < 150.0:
+			var has := false
+			for m in mobs:
+				if str(m.get("nest", "")) == poi["key"]:
+					has = true
+			if not has:
+				_spawn_boss(poi)
+	# Nachschub
+	spawn_t -= delta
+	if spawn_t <= 0.0:
+		spawn_t = 1.2
+		var cap := 9 if is_night() else 7
+		var near := 0
+		for m in mobs:
+			if (m["p"] as Vector2).distance_to(g.player) < 420.0:
+				near += 1
+		if near < cap:
+			_spawn_one()
+	var keep: Array = []
+	for m in mobs:
+		if m["st"] == "dead":
+			m["dt"] = float(m["dt"]) + delta
+			if float(m["dt"]) < 0.6:
+				keep.append(m)
+			continue
+		if (m["p"] as Vector2).distance_to(g.player) > 700.0 and not m.has("nest"):
+			continue
+		_mob_ai(m, delta)
+		keep.append(m)
+	mobs = keep
+
+
+func _spawn_one() -> void:
+	for tries in 6:
+		var a := randf() * TAU
+		var p: Vector2 = g.player + Vector2(cos(a), sin(a)) * randf_range(240.0, 330.0)
+		var t := tile_of(p)
+		var k := kind_at(t.x, t.y)
+		if k == WA or blocked(p) or p.distance_to(gate_pos()) < 120.0 or blocks.has("%d,%d" % [t.x, t.y]):
+			continue
+		var night := is_night()
+		var kind := ""
+		if (not night and randf() < 0.45) or (night and randf() < 0.12):
+			kind = ANIMALS[randi() % ANIMALS.size()]
+		elif night:
+			var pool: Array = NIGHT_FOES.duplicate()
+			if Vector2(t).length() > 90.0:
+				pool.append_array(NIGHT_FAR)
+			kind = pool[randi() % pool.size()]
+		else:
+			var dp: Array = DAY_FOES.get(k, DAY_FOES[GR])
+			kind = dp[randi() % dp.size()]
+		_add_mob(kind, p, false)
+		return
+
+
+func _add_mob(kind: String, p: Vector2, boss: bool, nest_key: String = "", bname: String = "") -> Dictionary:
+	var info: Dictionary = g.dungeon.KINDS[kind]
+	var dz := _danger()
+	var hp: float = float(info["hp"]) * (1.0 + (dz - 1.0) * 0.6) * (10.0 if boss else 1.0)
+	var elite: bool = not boss and int(info["dmg"]) > 0 and randf() < 0.06
+	if elite:
+		hp *= 2.0
+	var m := {"kind": kind, "p": p, "hp": hp, "maxhp": hp, "st": "wander", "to": p, "wait": randf_range(0.5, 2.5), "flip": randf() < 0.5,
+		"ph": randf() * 10.0, "atk": 0.0, "hurt": 0.0, "moving": false, "boss": boss, "elite": elite, "dt": 0.0,
+		"dmg": maxi(int(info["dmg"]), 0) + int((dz - 1.0) * 0.6) + (2 if boss else 0) + (1 if elite else 0),
+		"speed": float(info["speed"]) * (0.85 if boss else 1.0), "peace": int(info["dmg"]) == 0, "name": bname if bname != "" else str(info["name"])}
+	if nest_key != "":
+		m["nest"] = nest_key
+		m["home"] = p
+	mobs.append(m)
+	return m
+
+
+func _spawn_boss(poi: Dictionary) -> void:
+	var b: Array = poi["boss"]
+	var m := _add_mob(str(b[0]), poi["p"] + Vector2(0, -2), true, str(poi["key"]), str(b[1]))
+	g._say("Ein Boss bewacht dieses Nest: %s!" % str(b[1]))
+	g._play("boom", -10.0, 0.7)
+
+
+func _mob_ai(m: Dictionary, delta: float) -> void:
+	m["ph"] = float(m["ph"]) + delta
+	m["hurt"] = maxf(0.0, float(m["hurt"]) - delta)
+	m["atk"] = maxf(0.0, float(m["atk"]) - delta)
+	var p: Vector2 = m["p"]
+	var to_pl: Vector2 = g.player - p
+	var d := to_pl.length()
+	var target: Vector2 = m["to"]
+	var spd: float = m["speed"]
+	if bool(m["peace"]):
+		if float(m["hurt"]) > 0.0 or (d < 50.0 and str(m["st"]) == "flee"):
+			m["st"] = "flee"
+			target = p - to_pl.normalized() * 40.0
+			spd *= 1.3
+		elif str(m["st"]) == "flee" and d > 140.0:
+			m["st"] = "wander"
+	else:
+		var aggro := (170.0 if is_night() else 120.0) * (1.6 if bool(m["boss"]) else 1.0)
+		if m.has("home") and (m["home"] as Vector2).distance_to(g.player) > 260.0:
+			aggro = 0.0
+		if d < aggro or float(m["hurt"]) > 0.0:
+			m["st"] = "chase"
+			target = g.player
+			if d < (24.0 if bool(m["boss"]) else 16.0):
+				target = p
+				if float(m["atk"]) <= 0.0 and g.area == "wild":
+					m["atk"] = 1.2 if not bool(m["boss"]) else 1.6
+					g.hurt_player(int(m["dmg"]), p)
+					calm_t = 0.0
+					if bool(m["boss"]):
+						g._ring(p, Color(1.0, 0.4, 0.3), 0.5, 4.0, 40.0)
+						g.shake_t = maxf(g.shake_t, 0.2)
+		elif str(m["st"]) == "chase":
+			m["st"] = "wander"
+			m["wait"] = 1.0
+	if str(m["st"]) == "wander":
+		m["wait"] = float(m["wait"]) - delta
+		if p.distance_to(target) < 2.0 or float(m["wait"]) <= 0.0:
+			var c: Vector2 = m.get("home", p)
+			target = c + Vector2(randf_range(-70, 70), randf_range(-50, 50))
+			m["wait"] = randf_range(2.0, 5.0)
+		spd *= 0.45
+	m["to"] = target
+	var step := (target - p)
+	if step.length() > 1.0:
+		var np := p + step.normalized() * minf(spd * delta, step.length())
+		if not blocked(np) or blocked(p):
+			m["p"] = np
+			m["moving"] = true
+		else:
+			m["to"] = p + Vector2(randf_range(-40, 40), randf_range(-40, 40))
+			m["moving"] = false
+		if absf(step.x) > 0.5:
+			m["flip"] = step.x < 0.0
+	else:
+		m["moving"] = false
+
+
+func _mob_target() -> Dictionary:
+	var ap := _aim_point()
+	var best: Dictionary = {}
+	var bd := 26.0
+	for m in mobs:
+		if m["st"] == "dead":
+			continue
+		var dd: float = minf((m["p"] as Vector2).distance_to(ap), (m["p"] as Vector2).distance_to(g.player) + 4.0)
+		if dd < bd:
+			bd = dd
+			best = m
+	return best
+
+
+func attack(m: Dictionary) -> void:
+	if g.act_anim != "":
+		return
+	var p: Vector2 = m["p"]
+	g.face = (p - g.player).normalized() if p.distance_to(g.player) > 1.0 else g.face
+	g.face_left = p.x < g.player.x
+	g.act_anim = "attack"
+	g.act_t = 0.0
+	g._play("chop", -4.0, 1.5)
+	var dmg: float = g.weapon_dmg(g.weapon)
+	g.get_tree().create_timer(0.12).timeout.connect(func() -> void: _hit_mob(m, dmg))
+
+
+func _hit_mob(m: Dictionary, dmg: float) -> void:
+	if m["st"] == "dead" or g.area != "wild":
+		return
+	var p: Vector2 = m["p"]
+	m["hp"] = float(m["hp"]) - dmg
+	m["hurt"] = 2.5
+	var kb: Vector2 = (p - g.player).normalized() * (3.0 if bool(m["boss"]) else 10.0)
+	if not blocked(p + kb):
+		m["p"] = p + kb
+	pops.append({"p": p + Vector2(0, -24), "text": str(int(roundf(dmg))), "t": 0.0, "col": Color(1, 0.9, 0.6)})
+	g._burst(p + Vector2(0, -8), "dust")
+	g.vfx.add("gp_phys", p + Vector2(0, -10), Color(1, 1, 1, 1), 0.4)
+	if float(m["hp"]) <= 0.0:
+		_kill(m)
+
+
+func _kill(m: Dictionary) -> void:
+	m["st"] = "dead"
+	var p: Vector2 = m["p"]
+	var kind: String = m["kind"]
+	g._burst(p + Vector2(0, -8), "sparkle")
+	if bool(m["peace"]):
+		var meat: int = int(MEAT.get(kind, 1))
+		g.forage["fleisch"] = int(g.forage.get("fleisch", 0)) + meat
+		g._say("+%d Fleisch" % meat)
+		g._stat_add("jagd", 1)
+		return
+	var dz := _danger()
+	var coins := int((3 + randi() % 5) * dz * (8.0 if bool(m["boss"]) else 1.0) * (2.0 if bool(m["elite"]) else 1.0))
+	g.coins += coins
+	var msg := "+%d Münzen" % coins
+	if randf() < 0.08 * dz or bool(m["boss"]):
+		var oid: String = g.ItemsScript.ore_of_tier(clampi(int(dz), 1, 4), randi())
+		g.add_ore(oid, 1 + (2 if bool(m["boss"]) else 0))
+		msg += ", Erz"
+	if randf() < 0.03 * dz or bool(m["boss"]):
+		g.forage["juwel"] = int(g.forage["juwel"]) + (3 if bool(m["boss"]) else 1)
+		msg += ", Juwel"
+	if bool(m["boss"]):
+		g.portal_scrolls += 1
+		msg += ", Portal-Schriftrolle"
+		nests_done[str(m["nest"])] = true
+		g._say("%s besiegt! %s" % [str(m["name"]), msg])
+		g._holy(p)
+		g.play_jingle("victory")
+		g._stat_add("wildbosse", 1)
+	else:
+		g._say(msg)
+	g.hero.gain_xp(int((4.0 + float(m["maxhp"]) * 0.5) * (6.0 if bool(m["boss"]) else 1.0)))
+	g._stat_add("kills", 1)
+	# seltene Zähmchance wie im Dungeon
+	var e := {"kind": kind, "boss": bool(m["boss"]), "elite": bool(m["elite"]), "p": p}
+	g.tame.roll(e, str(m["name"]) if bool(m["boss"]) else "")
+
+
+func _draw_mob(m: Dictionary) -> void:
+	var p: Vector2 = m["p"]
+	var a := 1.0
+	if m["st"] == "dead":
+		a = 1.0 - float(m["dt"]) / 0.6
+		if a <= 0.0:
+			return
+	var hurt: float = m["hurt"]
+	var lp := p.round()
+	g.draw_set_transform(Vector2.ZERO)
+	if float(hurt) > 2.3:
+		g.draw_circle(lp + Vector2(0, -8), 8.0, Color(1, 1, 1, 0.35))
+	g.tame.draw_monster(g, str(m["kind"]), bool(m["boss"]), lp, bool(m["flip"]), bool(m["moving"]), float(m["ph"]), 0.0, 0)
+	if bool(m["elite"]):
+		g.draw_arc(lp + Vector2(0, 1), 9.0, 0.0, TAU, 18, Color(1.0, 0.8, 0.3, 0.6), 1.0)
+	# Lebensbalken
+	if float(m["hp"]) < float(m["maxhp"]) and m["st"] != "dead":
+		var w := 26.0 if bool(m["boss"]) else 16.0
+		var y := lp.y - (44.0 if bool(m["boss"]) else 30.0)
+		g.draw_rect(Rect2(lp.x - w * 0.5 - 1, y - 1, w + 2, 4), Color(0, 0, 0, 0.6))
+		g.draw_rect(Rect2(lp.x - w * 0.5, y, w * clampf(float(m["hp"]) / float(m["maxhp"]), 0.0, 1.0), 2), Color(0.9, 0.25, 0.25) if not bool(m["peace"]) else Color(0.5, 0.9, 0.5))
+	if bool(m["boss"]) and m["st"] != "dead" and g.player.distance_to(p) < 200.0:
+		var f2: Font = g.hud.world_font()
+		g.draw_string(f2, lp + Vector2(-60, -50), str(m["name"]), HORIZONTAL_ALIGNMENT_CENTER, 120, 8, Color(1.0, 0.5, 0.4))
+
+
+func draw_pops() -> void:
+	var f2: Font = g.hud.world_font()
+	for pp in pops:
+		var k: float = float(pp["t"]) / 0.9
+		var pos: Vector2 = pp["p"] + Vector2(0, -k * 14.0)
+		g.draw_string_outline(f2, pos - Vector2(20, 0), str(pp["text"]), HORIZONTAL_ALIGNMENT_CENTER, 40, 9, 2, Color(0, 0, 0, 0.7 * (1.0 - k)))
+		g.draw_string(f2, pos - Vector2(20, 0), str(pp["text"]), HORIZONTAL_ALIGNMENT_CENTER, 40, 9, Color(pp["col"].r, pp["col"].g, pp["col"].b, 1.0 - k))
+
+
+# ---------------------------------------------------------------- Bauen
+
+func _bdef(id: String) -> Array:
+	for b in BLOCKS:
+		if b[0] == id:
+			return b
+	return ["", "", 0, 0, "o", false]
+
+
+func toggle_build() -> void:
+	build_on = not build_on
+	g._say("Baumodus: Linksklick setzen, Rechtsklick abbauen, Mausrad/1-9 wählen, P beenden" if build_on else "Baumodus beendet")
+	g._play("menu", -6.0)
+
+
+func build_key(key: int) -> bool:
+	if not build_on:
+		return false
+	if key == KEY_ESCAPE or key == KEY_P:
+		toggle_build()
+		return true
+	if key >= KEY_1 and key <= KEY_9:
+		build_sel = mini(key - KEY_1, BLOCKS.size() - 1)
+		g._play("select", -10.0)
+		return true
+	if key == KEY_0:
+		build_sel = mini(9, BLOCKS.size() - 1)
+		return true
+	if key == KEY_MINUS:
+		build_sel = BLOCKS.size() - 1
+		return true
+	return false
+
+
+func build_wheel(dir: int) -> void:
+	build_sel = (build_sel + dir + BLOCKS.size()) % BLOCKS.size()
+	g._play("select", -12.0)
+
+
+func can_place(t: Vector2i) -> String:
+	var b: Array = BLOCKS[build_sel]
+	if kind_at(t.x, t.y) == WA:
+		return "Nicht auf Wasser"
+	var key := "%d,%d" % [t.x, t.y]
+	var bk: Dictionary = blocks.get(key, {})
+	if bk.has(str(b[4])):
+		return "Hier ist schon etwas"
+	var c := ORIGIN + Vector2(t.x * T + 8, t.y * T + 8)
+	if str(b[4]) == "o":
+		for ob in _objs_near(c, 1):
+			if ob["k"] != "" and ob["k"] != "flower" and (ob["p"] as Vector2).distance_to(c + Vector2(0, 4)) < 11.0:
+				return "Da steht etwas im Weg (erst abbauen)"
+		if bool(b[5]) and tile_of(g.player) == t:
+			return "Du stehst im Weg"
+		if c.distance_to(gate_pos()) < 40.0:
+			return "Nicht am Tor"
+	if g.wood < int(b[2]) or g.stone < int(b[3]):
+		return "Dafür fehlen %d Holz, %d Stein" % [maxi(0, int(b[2]) - g.wood), maxi(0, int(b[3]) - g.stone)]
+	return ""
+
+
+func place(t: Vector2i) -> void:
+	var why := can_place(t)
+	if why != "":
+		g._say(why)
+		return
+	var b: Array = BLOCKS[build_sel]
+	g.wood -= int(b[2])
+	g.stone -= int(b[3])
+	var key := "%d,%d" % [t.x, t.y]
+	var bk: Dictionary = blocks.get(key, {})
+	bk[str(b[4])] = str(b[0])
+	blocks[key] = bk
+	g._play("stone" if int(b[3]) > 0 else "chop", -6.0, 1.3)
+	g._burst(ORIGIN + Vector2(t.x * T + 8, t.y * T + 10), "dust")
+	g._stat_add("bloecke", 1)
+
+
+func remove_block(t: Vector2i) -> void:
+	var key := "%d,%d" % [t.x, t.y]
+	if not blocks.has(key):
+		return
+	var bk: Dictionary = blocks[key]
+	for layer in ["r", "o", "f"]:
+		if bk.has(layer):
+			var b := _bdef(str(bk[layer]))
+			g.wood += int(b[2])
+			g.stone += int(b[3])
+			bk.erase(layer)
+			g._play("chop", -8.0, 0.9)
+			g._burst(ORIGIN + Vector2(t.x * T + 8, t.y * T + 8), "chip")
+			break
+	if bk.is_empty():
+		blocks.erase(key)
+
+
+## Steht der Spieler unter einem Dach? Dann werden Dächer in der Nähe durchsichtig.
+func under_roof() -> bool:
+	var t := tile_of(g.player + Vector2(0, -4))
+	return str(blocks.get("%d,%d" % [t.x, t.y], {}).get("r", "")) != ""
+
+
+func draw_roofs(view: Rect2) -> void:
+	var inside := under_roof()
+	var pt := tile_of(g.player)
+	var t0 := tile_of(view.position)
+	var t1 := tile_of(view.end)
+	for key in blocks.keys():
+		var bk: Dictionary = blocks[key]
+		if not bk.has("r"):
+			continue
+		var ps: PackedStringArray = str(key).split(",")
+		var tx := int(ps[0])
+		var ty := int(ps[1])
+		if tx < t0.x - 1 or tx > t1.x + 1 or ty < t0.y - 1 or ty > t1.y + 2:
+			continue
+		var a := 1.0
+		if inside and absi(tx - pt.x) < 10 and absi(ty - pt.y) < 8:
+			a = 0.18
+		var p := ORIGIN + Vector2(tx * T, ty * T - 12)
+		var c := Color(0.62, 0.26, 0.2, a)
+		g.draw_rect(Rect2(p, Vector2(T, T)), c)
+		for r in 4:
+			g.draw_rect(Rect2(p.x, p.y + r * 4 + 3, T, 1), Color(0.42, 0.16, 0.12, a))
+			var off := 0.0 if r % 2 == 0 else 4.0
+			for x in range(0, T, 8):
+				g.draw_rect(Rect2(p.x + x + off, p.y + r * 4, 1, 3), Color(0.5, 0.2, 0.15, a))
+		g.draw_rect(Rect2(p.x, p.y, T, 1), Color(0.85, 0.45, 0.35, a))
+		if not blocks.get("%d,%d" % [tx, ty + 1], {}).has("r"):
+			g.draw_rect(Rect2(p.x, p.y + T, T, 3), Color(0.3, 0.12, 0.08, a * 0.9))
+
+
+func _draw_floor(id: String, p: Vector2, tx: int, ty: int) -> void:
+	if id == "floor_w":
+		g.draw_rect(Rect2(p, Vector2(T, T)), Color(0.66, 0.46, 0.28))
+		for r in 4:
+			g.draw_rect(Rect2(p.x, p.y + r * 4 + 3, T, 1), Color(0.48, 0.32, 0.18))
+			var off := ((tx + r) % 2) * 8.0
+			g.draw_rect(Rect2(p.x + off, p.y + r * 4, 1, 3), Color(0.5, 0.34, 0.2))
+		g.draw_rect(Rect2(p.x + 3, p.y + 1, 4, 1), Color(0.78, 0.58, 0.36))
+	else:
+		g.draw_rect(Rect2(p, Vector2(T, T)), Color(0.58, 0.58, 0.6))
+		g.draw_rect(Rect2(p.x, p.y + 7, T, 1), Color(0.42, 0.42, 0.46))
+		g.draw_rect(Rect2(p.x + 7 + (ty % 2) * 4, p.y, 1, 7), Color(0.42, 0.42, 0.46))
+		g.draw_rect(Rect2(p.x + 3 + (ty % 2) * 6, p.y + 8, 1, 8), Color(0.42, 0.42, 0.46))
+		g.draw_rect(Rect2(p.x + 1, p.y + 1, 5, 1), Color(0.7, 0.7, 0.72))
+
+
+## Block in 2,5D: Vorderseite plus hellere Oberseite (wirkt wie ein Minecraft-Block von schräg oben)
+func _draw_block(id: String, tx: int, ty: int) -> void:
+	var p := ORIGIN + Vector2(tx * T, ty * T)
+	draw_block_at(g, id, p, 1.0, tx, ty)
+
+
+func draw_block_at(c: CanvasItem, id: String, p: Vector2, a: float, tx: int = 0, ty: int = 0) -> void:
+	var H := 14.0
+	match id:
+		"wall_w", "wall_s", "window":
+			var stone := id == "wall_s"
+			var front := Color(0.55, 0.36, 0.2, a) if not stone else Color(0.5, 0.5, 0.54, a)
+			var top := Color(0.74, 0.52, 0.3, a) if not stone else Color(0.7, 0.7, 0.74, a)
+			c.draw_rect(Rect2(p.x, p.y - H, T, T), top)
+			c.draw_rect(Rect2(p.x, p.y + T - H, T, H), front)
+			c.draw_rect(Rect2(p.x, p.y + T - H, T, 1), Color(0, 0, 0, 0.25 * a))
+			if stone:
+				c.draw_rect(Rect2(p.x, p.y + T - 7, T, 1), Color(0.36, 0.36, 0.4, a))
+				c.draw_rect(Rect2(p.x + 5 + (ty % 2) * 4, p.y + T - H, 1, 7), Color(0.36, 0.36, 0.4, a))
+				c.draw_rect(Rect2(p.x + 9 - (ty % 2) * 4, p.y + T - 7, 1, 7), Color(0.36, 0.36, 0.4, a))
+				c.draw_rect(Rect2(p.x + 2, p.y - H + 2, 5, 1), Color(0.85, 0.85, 0.88, a))
+			else:
+				for x in range(3, T, 5):
+					c.draw_rect(Rect2(p.x + x, p.y + T - H, 1, H), Color(0.42, 0.27, 0.14, a))
+				c.draw_rect(Rect2(p.x, p.y - H, T, 1), Color(0.86, 0.66, 0.42, a))
+			if id == "window":
+				c.draw_rect(Rect2(p.x + 3, p.y + T - H + 3, 10, 8), Color(0.3, 0.2, 0.12, a))
+				c.draw_rect(Rect2(p.x + 4, p.y + T - H + 4, 8, 6), Color(0.6, 0.82, 0.95, a))
+				c.draw_rect(Rect2(p.x + 8, p.y + T - H + 4, 1, 6), Color(0.3, 0.2, 0.12, a))
+				c.draw_rect(Rect2(p.x + 5, p.y + T - H + 5, 2, 1), Color(1, 1, 1, 0.7 * a))
+		"door":
+			c.draw_rect(Rect2(p.x, p.y - H, 2, T + H - 2), Color(0.42, 0.27, 0.14, a))
+			c.draw_rect(Rect2(p.x + T - 2, p.y - H, 2, T + H - 2), Color(0.42, 0.27, 0.14, a))
+			c.draw_rect(Rect2(p.x, p.y - H, T, 2), Color(0.42, 0.27, 0.14, a))
+			# offene Tür, an die Seite geklappt
+			c.draw_rect(Rect2(p.x + 2, p.y - H + 2, 3, T + H - 5), Color(0.62, 0.42, 0.24, a))
+			c.draw_rect(Rect2(p.x + 3, p.y + 2, 1, 1), Color(1.0, 0.85, 0.3, a))
+		"torch":
+			c.draw_rect(Rect2(p.x + 7, p.y + 2, 2, 12), Color(0.45, 0.3, 0.16, a))
+			var fl := 0.5 + 0.5 * sin(g.anim_t * 12.0 + tx)
+			c.draw_circle(p + Vector2(8, 1), 3.0 + fl, Color(1.0, 0.6, 0.2, 0.9 * a))
+			c.draw_circle(p + Vector2(8, 1.5), 1.6, Color(1.0, 0.95, 0.6, a))
+			c.draw_circle(p + Vector2(8, 2), 9.0, Color(1.0, 0.7, 0.3, 0.12 * a))
+		"fence":
+			for x in [2.0, 12.0]:
+				c.draw_rect(Rect2(p.x + x, p.y + 2, 3, 12), Color(0.5, 0.33, 0.18, a))
+				c.draw_rect(Rect2(p.x + x, p.y + 2, 3, 1), Color(0.72, 0.52, 0.32, a))
+			c.draw_rect(Rect2(p.x, p.y + 5, T, 2), Color(0.6, 0.4, 0.22, a))
+			c.draw_rect(Rect2(p.x, p.y + 10, T, 2), Color(0.6, 0.4, 0.22, a))
+		"chest":
+			c.draw_rect(Rect2(p.x + 1, p.y + 3, 14, 12), Color(0.2, 0.12, 0.08, a))
+			c.draw_rect(Rect2(p.x + 2, p.y + 4, 12, 10), Color(0.62, 0.38, 0.18, a))
+			c.draw_rect(Rect2(p.x + 2, p.y + 4, 12, 3), Color(0.75, 0.48, 0.24, a))
+			c.draw_rect(Rect2(p.x + 2, p.y + 7, 12, 1), Color(0.3, 0.18, 0.1, a))
+			c.draw_rect(Rect2(p.x + 7, p.y + 7, 2, 3), Color(1.0, 0.82, 0.3, a))
+		"bed":
+			c.draw_rect(Rect2(p.x + 1, p.y - 6, 14, 21), Color(0.35, 0.22, 0.12, a))
+			c.draw_rect(Rect2(p.x + 2, p.y - 5, 12, 19), Color(0.85, 0.25, 0.25, a))
+			c.draw_rect(Rect2(p.x + 3, p.y - 4, 10, 5), Color(0.96, 0.94, 0.9, a))
+			c.draw_rect(Rect2(p.x + 2, p.y + 2, 12, 1), Color(0.65, 0.15, 0.15, a))
+		"floor_w", "floor_s":
+			c.draw_rect(Rect2(p, Vector2(T, T)), Color(0.66, 0.46, 0.28, a) if id == "floor_w" else Color(0.58, 0.58, 0.6, a))
+			c.draw_rect(Rect2(p.x, p.y + 7, T, 1), Color(0, 0, 0, 0.2 * a))
+		"roof":
+			c.draw_rect(Rect2(p, Vector2(T, T)), Color(0.62, 0.26, 0.2, a))
+			for r in 4:
+				c.draw_rect(Rect2(p.x, p.y + r * 4 + 3, T, 1), Color(0.42, 0.16, 0.12, a))
+
+
+## Vorschau am Mauszeiger
+func draw_ghost() -> void:
+	if not build_on:
+		return
+	var t := tile_of(g.get_global_mouse_position())
+	var p := ORIGIN + Vector2(t.x * T, t.y * T)
+	var ok := can_place(t) == ""
+	var b: Array = BLOCKS[build_sel]
+	draw_block_at(g, str(b[0]), p + (Vector2(0, -12) if str(b[4]) == "r" else Vector2.ZERO), 0.55)
+	g.draw_rect(Rect2(p, Vector2(T, T)), Color(0.4, 1.0, 0.5, 0.9) if ok else Color(1.0, 0.35, 0.3, 0.9), false, 1.0)
