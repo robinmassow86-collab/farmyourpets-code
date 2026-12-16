@@ -777,7 +777,9 @@ func _draw() -> void:
 	_draw_daycard(dusk)
 	if game.dun:
 		_draw_dun_map()
-	_draw_buff_row(168.0 if game.dun else (78.0 if game.moon_open() and game.moon_phase() == 6 else 62.0))
+	if game.area == "wild" and not game.dun:
+		_draw_wild_minimap()
+	_draw_buff_row(168.0 if game.dun else (116.0 if game.area == "wild" else (78.0 if game.moon_open() and game.moon_phase() == 6 else 62.0)))
 	_shift(Vector2(0.0, (1.0 - _ie(0.35)) * 60.0))
 	if game.dun:
 		_draw_weapon_bar()
@@ -807,6 +809,7 @@ func _draw() -> void:
 	_draw_fish_game()
 	_draw_banner()
 	_draw_ach_toast()
+	_draw_area_banner()
 
 	if not game.dlg.is_empty():
 		_draw_dialog()
@@ -1300,15 +1303,23 @@ func _draw_hints() -> void:
 			draw_circle(pp + q - Vector2(1, 0), 1.6, pc)
 		_text(br.position + Vector2(24, 11), lab, S_SM, Color(1, 0.95, 0.85))
 		_text(br.position + Vector2(24, 21), sub, S_XS, Color(1, 0.85, 0.5, 0.9))
+	# Tastenhilfe gleitet beim Laufen zur Seite und kommt zurück, sobald man kurz stehen bleibt
+	var want := 1.0 if (game.idle_t > 2.0 or _t < 45.0 or game.dun or game.build_open or game.pad_mode) else 0.0
+	_help_a = move_toward(_help_a, want, _dt * (3.0 if want > _help_a else 1.5))
+	if _help_a < 0.999:
+		_shift(Vector2(-130.0 * (1.0 - _ease(_help_a)), 0.0))
 	for hp in help:
 		var kw := _keycap(Vector2(6, hy), str(hp[0]))
 		_text(Vector2(10 + kw, hy), str(hp[1]), S_XS, Color(1, 0.97, 0.9, 0.75))
 		hy += 13.0
+	if _help_a < 0.999:
+		_shift(Vector2.ZERO)
 	_text(Vector2(0, VH - 4), "v%s" % Updater.current_version, S_XS, Color(1, 1, 1, 0.4), HORIZONTAL_ALIGNMENT_RIGHT, VW - 5)
 	if Updater.status != "":
 		_text(Vector2(0, VH - 14), Updater.status, S_XS, C_ACC, HORIZONTAL_ALIGNMENT_RIGHT, VW - 5)
 
 
+var _help_a := 1.0
 var _toast_extra := 0.0   # zusätzliche Höhe einer zweizeiligen Meldung (schiebt Dungeon-Anzeigen nach unten)
 
 
@@ -1834,8 +1845,286 @@ func _render_bigmap() -> void:
 func _draw_bigmap() -> void:
 	var lo := _light
 	_light = true
-	_draw_bigmap_body()
+	if map_wild:
+		_draw_wildmap()
+	else:
+		_draw_bigmap_body()
+	_draw_map_tabs()
 	_light = lo
+
+
+# ---------------------------------------------------------------- Wildnis-Karte
+
+var map_wild := false
+var _wck := {}                 # "cx,cy" -> ImageTexture (16x16, 2 Kacheln je Pixel)
+const WILD_COLS := [Color(0.47, 0.7, 0.33), Color(0.24, 0.46, 0.26), Color(0.66, 0.8, 0.42), Color(0.38, 0.62, 0.88),
+	Color(0.9, 0.82, 0.6), Color(0.58, 0.57, 0.56), Color(0.36, 0.46, 0.36), Color(0.94, 0.96, 1.0),
+	Color(0.86, 0.52, 0.22), Color(0.56, 0.42, 0.68), Color(0.7, 0.86, 0.96)]
+const WILD_NAMES := ["Wiese", "Wald", "Blumenwiese", "See", "Ufer", "Felsen", "Sumpf", "Schneefeld", "Herbstwald", "Pilzwald", "Eissee"]
+
+
+func _wchunk_tex(cx: int, cy: int) -> ImageTexture:
+	var key := "%d,%d" % [cx, cy]
+	if _wck.has(key):
+		return _wck[key]
+	var w = game.wildnis
+	var img := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	for y in 16:
+		for x in 16:
+			var tx: int = cx * 32 + x * 2
+			var ty: int = cy * 32 + y * 2
+			var k: int = w._tile_kind(tx, ty)
+			var c: Color = WILD_COLS[k]
+			var hh: int = w._h(tx, ty, 3)
+			if k != 3:
+				c = c.darkened(float(hh % 5) * 0.025)
+			if k == 1 and hh % 3 == 0:
+				c = c.darkened(0.15)
+			img.set_pixel(x, y, c)
+	var tex := ImageTexture.create_from_image(img)
+	if _wck.size() > 600:
+		_wck.clear()
+	_wck[key] = tex
+	return tex
+
+
+## Wildnis als Kartenbuch: erkundete Gebiete farbig, Unerforschtes als leeres Pergament
+func _draw_wildmap() -> void:
+	var w = game.wildnis
+	var r := Rect2(30, 22, VW - 60, VH - 48)
+	_book_page(r, "", -1.0)
+	_text(r.position + Vector2(16, 22), "Karte der Wildnis", S_LG, C_ACC)
+	draw_rect(Rect2(r.position.x + 16, r.position.y + 28, 150, 1), Color(0.66, 0.45, 0.2, 0.5))
+	var mr := Rect2(r.position.x + 150.0, r.position.y + 14.0, 300.0, r.size.y - 30.0)
+	# Maßstab passt sich dem Erkundeten an (mehr erkundet = weiter herausgezoomt)
+	var bmin := Vector2(-1, -1)
+	var bmax := Vector2(1, 1)
+	for ek in w.explored.keys():
+		var ep: PackedStringArray = str(ek).split(",")
+		var ev := Vector2(float(ep[0]), float(ep[1]))
+		bmin = bmin.min(ev)
+		bmax = bmax.max(ev + Vector2(1, 1))
+	var cpx := clampf(minf(mr.size.x / (bmax.x - bmin.x + 1.0), mr.size.y / (bmax.y - bmin.y + 1.0)), 5.0, 30.0)
+	var center: Vector2 = (bmin + bmax) * 0.5
+	if game.area == "wild":
+		var pc: Vector2 = (game.player - w.ORIGIN) / 16.0 / 32.0
+		var half := mr.size / cpx * 0.5 - Vector2(1, 1)
+		center = center.clamp(pc - half, pc + half)
+	var o := mr.get_center() - center * cpx
+	for s2 in 4:
+		draw_rect(mr.grow(4.0 + float(s2)), Color(0.3, 0.2, 0.1, 0.05))
+	draw_rect(mr.grow(4.0), Color(0.93, 0.85, 0.68))
+	# leeres Pergament mit feinen Schraffen
+	draw_rect(mr, Color(0.88, 0.8, 0.62))
+	var hx := mr.position.x - fposmod(mr.position.x - o.x, 6.0)
+	while hx < mr.end.x:
+		draw_line(Vector2(hx, mr.position.y), Vector2(minf(hx + mr.size.y * 0.3, mr.end.x), mr.position.y + minf(mr.size.y, (mr.end.x - hx) / 0.3)), Color(0.6, 0.45, 0.28, 0.08), 1.0)
+		hx += 6.0
+	var c0 := Vector2i(floori((mr.position.x - o.x) / cpx) - 1, floori((mr.position.y - o.y) / cpx) - 1)
+	var c1 := Vector2i(floori((mr.end.x - o.x) / cpx) + 1, floori((mr.end.y - o.y) / cpx) + 1)
+	var budget := 40
+	for cy in range(c0.y, c1.y + 1):
+		for cx in range(c0.x, c1.x + 1):
+			var key := "%d,%d" % [cx, cy]
+			if not w.explored.has(key):
+				continue
+			if not _wck.has(key):
+				if budget <= 0:
+					continue
+				budget -= 1
+			var cr := Rect2(o + Vector2(cx, cy) * cpx, Vector2(cpx, cpx))
+			var vis := cr.intersection(mr)
+			if vis.size.x <= 0.0 or vis.size.y <= 0.0:
+				continue
+			var src := Rect2((vis.position - cr.position) / cpx * 16.0, vis.size / cpx * 16.0)
+			draw_texture_rect_region(_wchunk_tex(cx, cy), vis, src)
+	# Lagerplätze, Waldtor, Spieler
+	var mouse := get_local_mouse_position()
+	var tip := ""
+	var gp: Vector2 = o + Vector2(0.0, 0.0) / 32.0 * cpx
+	if mr.has_point(gp):
+		draw_rect(Rect2(gp - Vector2(3, 4), Vector2(6, 5)), Color(0.45, 0.28, 0.14))
+		draw_rect(Rect2(gp - Vector2(2, 3), Vector2(4, 4)), Color(0.85, 0.65, 0.35))
+		if mouse.distance_to(gp) < 7.0:
+			tip = "Waldtor - zurück zum Hof"
+	for fk in w.fires.keys():
+		var st: Dictionary = w.fires[fk]
+		var ta: Array = st.get("t", [0, 0])
+		var fp: Vector2 = o + Vector2(float(ta[0]), float(ta[1])) / 32.0 * cpx
+		if not mr.has_point(fp):
+			continue
+		if bool(st.get("portal", false)):
+			draw_arc(fp, 5.0, 0.0, TAU, 16, Color(0.55, 0.35, 0.95, 0.9), 1.5)
+		draw_circle(fp, 3.0, Color(0.3, 0.15, 0.05))
+		draw_circle(fp, 2.2, Color(1.0, 0.55, 0.15))
+		draw_circle(fp + Vector2(0, -0.8), 1.0, Color(1.0, 0.95, 0.5))
+		if mouse.distance_to(fp) < 7.0:
+			tip = str(st.get("name", "Lagerplatz")) + (" (Portal)" if bool(st.get("portal", false)) else "")
+	# bekannte Höhlen und Nester in erkundeten Gebieten
+	var rs: int = w.RS
+	var r0 := Vector2i(floori(float(c0.x * 32) / rs) - 1, floori(float(c0.y * 32) / rs) - 1)
+	var r1 := Vector2i(floori(float(c1.x * 32) / rs) + 1, floori(float(c1.y * 32) / rs) + 1)
+	for ry in range(r0.y, r1.y + 1):
+		for rx in range(r0.x, r1.x + 1):
+			var cv: Array = w.cave_at(rx, ry)
+			if not cv.is_empty():
+				var ct: Vector2i = cv[0]
+				if w.explored.has("%d,%d" % [floori(float(ct.x) / 32.0), floori(float(ct.y) / 32.0)]):
+					var cp: Vector2 = o + Vector2(ct) / 32.0 * cpx
+					if mr.has_point(cp):
+						var lg: bool = str(cv[1]) == "legend"
+						draw_circle(cp, 3.2, Color(0.95, 0.78, 0.2) if lg else Color(0.3, 0.26, 0.24))
+						draw_circle(cp + Vector2(0, 0.6), 1.6, Color(0.08, 0.06, 0.05))
+						if mouse.distance_to(cp) < 7.0:
+							tip = str(w.CAVES[str(cv[1])][0])
+			var nt: Vector2i = w.nest_tile(rx, ry)
+			if nt.x > -9000 and w.explored.has("%d,%d" % [floori(float(nt.x) / 32.0), floori(float(nt.y) / 32.0)]):
+				var np: Vector2 = o + Vector2(nt) / 32.0 * cpx
+				if mr.has_point(np):
+					var done: bool = w.nests_done.has("%d,%d" % [rx, ry])
+					var nc := Color(0.4, 0.6, 0.3) if done else Color(0.8, 0.15, 0.12)
+					draw_line(np + Vector2(-2.5, -2.5), np + Vector2(2.5, 2.5), nc, 1.5)
+					draw_line(np + Vector2(2.5, -2.5), np + Vector2(-2.5, 2.5), nc, 1.5)
+					if mouse.distance_to(np) < 7.0:
+						tip = "Boss-Nest (besiegt)" if done else "Boss-Nest - Vorsicht!"
+	if game.area == "wild":
+		var pm: Vector2 = o + (game.player - w.ORIGIN) / 16.0 / 32.0 * cpx
+		var pul := 0.5 + 0.5 * sin(_t * 5.0)
+		draw_circle(pm, 5.0 + pul * 2.0, Color(0.85, 0.2, 0.2, 0.25))
+		var fd: Vector2 = game.face if game.face.length() > 0.1 else Vector2.DOWN
+		draw_colored_polygon(PackedVector2Array([pm + fd * 5.0, pm + fd.orthogonal() * 3.0 - fd * 2.0, pm - fd.orthogonal() * 3.0 - fd * 2.0]), Color(0.85, 0.15, 0.12))
+		draw_circle(pm, 1.3, Color(1, 1, 1))
+	# Rand wie eine alte Karte
+	for e in 6:
+		draw_rect(Rect2(mr.position + Vector2(e, e), mr.size - Vector2(e, e) * 2.0), Color(0.35, 0.22, 0.1, 0.07 * (1.0 - float(e) / 6.0)), false, 1.0)
+	draw_rect(mr.grow(4.0), Color(0.55, 0.38, 0.2, 0.9), false, 1.0)
+	if tip != "":
+		var lw := _tw(tip, S_XS) + 8.0
+		var tr := Rect2(mouse.x - lw * 0.5, mouse.y - 18.0, lw, 11.0)
+		draw_style_box(_gbox("map_tag", Color(0.99, 0.96, 0.88, 0.97), Color(0.55, 0.38, 0.2, 0.8), 4, 2), tr)
+		_text(Vector2(tr.position.x, tr.position.y + 8.0), tip, S_XS, C_ACC, HORIZONTAL_ALIGNMENT_CENTER, lw)
+	# Legende links
+	var lx := r.position.x + 16.0
+	var ly := r.position.y + 44.0
+	_text(Vector2(lx, ly), "GEBIETE", S_XS, C_MUT)
+	ly += 6.0
+	for i in WILD_NAMES.size():
+		if (i >= 7 and i <= 9 and not w.found_bio.has(str(i))) or (i == 10 and not w.found_bio.has("7")):
+			draw_rect(Rect2(lx, ly + 3, 7, 6), Color(0.7, 0.62, 0.5, 0.5))
+			_text(Vector2(lx + 11, ly + 9), "???", S_XS, C_MUT)
+		else:
+			draw_rect(Rect2(lx, ly + 3, 7, 6), WILD_COLS[i])
+			draw_rect(Rect2(lx, ly + 3, 7, 6), Color(0.35, 0.22, 0.1, 0.5), false, 1.0)
+			_text(Vector2(lx + 11, ly + 9), WILD_NAMES[i], S_XS, C_TXT)
+		ly += 10.0
+	ly += 12.0
+	_text(Vector2(lx, ly), "ZEICHEN", S_XS, C_MUT)
+	ly += 6.0
+	for sy in [["fire", "Lagerplatz"], ["portal", "mit Portal"], ["cave", "Höhle"], ["legend", "Legendäre Höhle"], ["nest", "Boss-Nest"]]:
+		var sp := Vector2(lx + 3.5, ly + 6.0)
+		match str(sy[0]):
+			"fire":
+				draw_circle(sp, 2.2, Color(1.0, 0.55, 0.15))
+			"portal":
+				draw_arc(sp, 3.5, 0.0, TAU, 14, Color(0.55, 0.35, 0.95), 1.5)
+			"cave":
+				draw_circle(sp, 3.0, Color(0.3, 0.26, 0.24))
+			"legend":
+				draw_circle(sp, 3.0, Color(0.95, 0.78, 0.2))
+			"nest":
+				draw_line(sp + Vector2(-2.5, -2.5), sp + Vector2(2.5, 2.5), Color(0.8, 0.15, 0.12), 1.5)
+				draw_line(sp + Vector2(2.5, -2.5), sp + Vector2(-2.5, 2.5), Color(0.8, 0.15, 0.12), 1.5)
+		_text(Vector2(lx + 11, ly + 9), str(sy[1]), S_XS, C_TXT)
+		ly += 10.0
+	# Zahlen rechts
+	var ix := mr.end.x + 18.0
+	var iw := r.end.x - ix - 12.0
+	var iy := r.position.y + 50.0
+	var pt: Vector2i = w.tile_of(game.player) if game.area == "wild" else Vector2i.ZERO
+	var lit := 0
+	var por := 0
+	for fk2 in w.fires.keys():
+		if bool(w.fires[fk2].get("lit", false)):
+			lit += 1
+		if bool(w.fires[fk2].get("portal", false)):
+			por += 1
+	var rows := [["Zum Waldtor", "%d Felder" % int(Vector2(pt).length())],
+		["Weitester Weg", "%d Felder" % int(w.far_tiles)],
+		["Lagerplätze", "%d (%d Portale)" % [lit, por]],
+		["Seltene Gebiete", "%d von 3" % w.found_bio.size()],
+		["Besiegte Nester", str(w.nests_done.size())],
+		["Erkundet", "%d Stücke" % w.explored.size()]]
+	for ri in rows.size():
+		_text(Vector2(ix, iy + ri * 22.0), str(rows[ri][0]), S_XS, C_MUT, HORIZONTAL_ALIGNMENT_LEFT, iw)
+		_text(Vector2(ix, iy + ri * 22.0 + 10.0), str(rows[ri][1]), S_SM, C_TXT, HORIZONTAL_ALIGNMENT_LEFT, iw)
+	if game.area == "wild" and pt.length() > 3.0:
+		# Pfeil Richtung Waldtor
+		var ac := Vector2(ix + 20.0, iy + rows.size() * 22.0 + 22.0)
+		var dv: Vector2 = (-Vector2(pt)).normalized()
+		draw_circle(ac, 13.0, Color(0.55, 0.38, 0.2, 0.12))
+		draw_arc(ac, 13.0, 0.0, TAU, 24, Color(0.55, 0.38, 0.2, 0.6), 1.0)
+		draw_colored_polygon(PackedVector2Array([ac + dv * 10.0, ac + dv.orthogonal() * 4.0 - dv * 4.0, ac - dv.orthogonal() * 4.0 - dv * 4.0]), Color(0.75, 0.2, 0.15))
+		_text(Vector2(ac.x + 18.0, ac.y + 3.0), "nach Hause", S_XS, C_MUT)
+	_hint_row(VW * 0.5, VH - 6.0, [["M", "schließen"], ["Tab", "Sonnental / Wildnis"]])
+
+
+func _draw_map_tabs() -> void:
+	var labs := ["Sonnental", "Wildnis"]
+	var x := VW - 30.0 - 4.0 - 2.0 * 64.0
+	for i in 2:
+		var tr := Rect2(x + i * 64.0, 10.0, 60.0, 12.0)
+		var on: bool = (i == 1) == map_wild
+		_hit(tr, "maptab", i)
+		var hov := _is_hover("maptab", i)
+		draw_style_box(_gbox("maptab%d" % int(on), Color(0.96, 0.9, 0.74) if on else Color(0.82, 0.72, 0.55, 0.92), Color(0.55, 0.38, 0.2, 0.9), 4, 1), tr)
+		_text(Vector2(tr.position.x, tr.position.y + 9.0), str(labs[i]), S_XS, C_ACC if on or hov else C_TXT, HORIZONTAL_ALIGNMENT_CENTER, tr.size.x)
+
+
+## Kleine Wildnis-Karte unter der Tageskarte (mit Pfeil zum Waldtor)
+func _draw_wild_minimap() -> void:
+	var w = game.wildnis
+	var r := Rect2(VW - 128.0, 61.0, 122.0, 38.0)
+	blur_rect(r, 7.0)
+	draw_style_box(_sbf("hbf_day", Color(0.05, 0.05, 0.08, 0.7), Color(1.0, 0.8, 0.45, 0.35), 8, Color(0, 0, 0, 0.35), 4), r)
+	var inner := r.grow(-3.0)
+	var cpx := 22.0
+	var center: Vector2 = (game.player - w.ORIGIN) / 16.0 / 32.0
+	var o := inner.get_center() - center * cpx
+	var c0 := Vector2i(floori((inner.position.x - o.x) / cpx), floori((inner.position.y - o.y) / cpx))
+	var c1 := Vector2i(floori((inner.end.x - o.x) / cpx), floori((inner.end.y - o.y) / cpx))
+	var budget := 3
+	for cy in range(c0.y, c1.y + 1):
+		for cx in range(c0.x, c1.x + 1):
+			var key := "%d,%d" % [cx, cy]
+			if not _wck.has(key):
+				if budget <= 0:
+					continue
+				budget -= 1
+			var cr := Rect2(o + Vector2(cx, cy) * cpx, Vector2(cpx, cpx))
+			var vis := cr.intersection(inner)
+			if vis.size.x <= 0.0 or vis.size.y <= 0.0:
+				continue
+			draw_texture_rect_region(_wchunk_tex(cx, cy), vis, Rect2((vis.position - cr.position) / cpx * 16.0, vis.size / cpx * 16.0), Color(1, 1, 1, 0.9))
+	for fk in w.fires.keys():
+		var ta: Array = w.fires[fk].get("t", [0, 0])
+		var fp: Vector2 = o + Vector2(float(ta[0]), float(ta[1])) / 32.0 * cpx
+		if inner.has_point(fp):
+			draw_circle(fp, 1.8, Color(1.0, 0.55, 0.15))
+	var pm := inner.get_center()
+	draw_circle(pm, 2.2, Color(1, 1, 1))
+	draw_circle(pm, 1.4, Color(0.9, 0.15, 0.12))
+	# Pfeil zum Tor (am Rand, wenn es außerhalb liegt)
+	var gp: Vector2 = o
+	if inner.has_point(gp):
+		draw_rect(Rect2(gp - Vector2(2, 2), Vector2(4, 4)), Color(0.85, 0.65, 0.35))
+	else:
+		var dv: Vector2 = (gp - pm).normalized()
+		var hw := inner.size * 0.5 - Vector2(4, 4)
+		var t := minf(hw.x / maxf(absf(dv.x), 0.001), hw.y / maxf(absf(dv.y), 0.001))
+		var ap := pm + dv * t
+		draw_colored_polygon(PackedVector2Array([ap + dv * 4.0, ap + dv.orthogonal() * 3.0 - dv * 2.0, ap - dv.orthogonal() * 3.0 - dv * 2.0]), Color(1.0, 0.85, 0.35))
+	var pt: Vector2i = w.tile_of(game.player)
+	_text(Vector2(r.position.x, r.end.y + 8.0), "%d Felder zum Tor" % int(Vector2(pt).length()), S_XS, Color(1.0, 0.92, 0.7, 0.9), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 
 
 ## Karte als aufgeschlagenes Kartenbuch: links Legende, Mitte die Karte auf Pergament, rechts Kompass und Ortsinfo
@@ -1873,6 +2162,10 @@ func _draw_bigmap_body() -> void:
 		draw_rect(Rect2(o + Vector2(e, e), ms - Vector2(e, e) * 2.0), Color(0.35, 0.22, 0.1, a), false, 1.0)
 	draw_rect(Rect2(o - Vector2(4, 4), ms + Vector2(8, 8)), Color(0.55, 0.38, 0.2, 0.9), false, 1.0)
 	var fz := Rect2(o + Vector2(0, float(game.FH)) * k, Vector2(96, float(h - int(game.FH))) * k)
+	_hit(fz, "maptab", 1)
+	if _is_hover("maptab", 1):
+		draw_rect(fz, Color(1.0, 0.9, 0.6, 0.12))
+	_text(Vector2(fz.position.x, fz.end.y - 8.0), "Klicken: Karte der Wildnis", S_XS, Color(1.0, 0.85, 0.45, 0.85), HORIZONTAL_ALIGNMENT_CENTER, fz.size.x)
 	_text(Vector2(fz.position.x, fz.get_center().y - 5.0), "Wildnis", S_SM, Color(0.95, 0.9, 0.75, 0.85), HORIZONTAL_ALIGNMENT_CENTER, fz.size.x)
 	_text(Vector2(fz.position.x, fz.get_center().y + 6.0), "unendlich - Waldtor am Südrand", S_XS, Color(0.95, 0.9, 0.75, 0.6), HORIZONTAL_ALIGNMENT_CENTER, fz.size.x)
 	_text(Vector2(fz.position.x, fz.get_center().y + 16.0), "%d Lagerplätze · %d Gebiete erkundet" % [game.wildnis.fires.size(), int(game.wildnis.explored.size())], S_XS, Color(0.95, 0.9, 0.75, 0.6), HORIZONTAL_ALIGNMENT_CENTER, fz.size.x)
@@ -3134,7 +3427,9 @@ func _draw_inventory_body() -> void:
 			draw_circle(Vector2(dx + dw - 44.0 + k * 9, ry - 3), 2.6, hc)
 	if game.pets.size() > 6:
 		_text(Vector2(dx, py + 14.0 + 6.0 * 14.0), "+%d weitere" % (game.pets.size() - 6), S_XS, C_MUT)
-	_footer(r, "A D W S Auswahl   Maus: Kategorien   Q R Tabs   Esc schließen" + ("   (%d Gegenstände)" % view.size() if view.size() > cols * INV_ROWS else ""))
+	_footer(r, "A D W S Auswahl   Q R Tabs   Esc schließen")
+	if view.size() > cols * INV_ROWS:
+		_text(Vector2(r.position.x, r.end.y - 7.0), "%d Gegenstände" % view.size(), S_XS, C_MUT, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 14.0)
 
 
 func _pet_icon(pname: String, p: Vector2, size: float) -> void:
@@ -4700,3 +4995,41 @@ func _draw_credits() -> void:
 			_text(Vector2(r.position.x, y), s1, S_XS, Color(c0.r, c0.g, c0.b, fa), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		y += 13.0 if s1 != "" else 5.0
 	_footer(r, "Esc zurück")
+
+
+
+# ---------------------------------------------------------------- Gebiets-Banner
+
+var _banner := {}
+
+
+## Großer Gebietsname in der Bildmitte (blendet sanft ein und aus)
+func area_banner(title: String, sub: String) -> void:
+	_banner = {"title": title, "sub": sub, "t": 0.0}
+
+
+func _draw_area_banner() -> void:
+	if _banner.is_empty():
+		return
+	_banner["t"] = float(_banner["t"]) + get_process_delta_time()
+	var t: float = _banner["t"]
+	if t > 3.4:
+		_banner = {}
+		return
+	var a := clampf(t / 0.4, 0.0, 1.0) * clampf((3.4 - t) / 0.7, 0.0, 1.0)
+	var title: String = _banner["title"]
+	var sub: String = _banner["sub"]
+	var y := 134.0 - (1.0 - _ease(clampf(t / 0.5, 0.0, 1.0))) * 8.0
+	var tw := _tw(title, S_LG + 6) + 60.0
+	var r := Rect2((VW - tw) * 0.5, y - 20.0, tw, 34.0)
+	draw_rect(r, Color(0.04, 0.04, 0.07, 0.5 * a))
+	for e in 8:
+		var ea := 0.5 * a * (1.0 - float(e) / 8.0)
+		draw_rect(Rect2(r.position.x - 8.0 * (e + 1), r.position.y, 8.0, r.size.y), Color(0.04, 0.04, 0.07, ea * 0.35))
+		draw_rect(Rect2(r.end.x + 8.0 * e, r.position.y, 8.0, r.size.y), Color(0.04, 0.04, 0.07, ea * 0.35))
+	var gold := Color(1.0, 0.82, 0.45, a)
+	draw_rect(Rect2(r.position.x + 10, r.position.y + 2, r.size.x - 20, 1), Color(gold.r, gold.g, gold.b, 0.6 * a))
+	draw_rect(Rect2(r.position.x + 10, r.end.y - 3, r.size.x - 20, 1), Color(gold.r, gold.g, gold.b, 0.6 * a))
+	_text(Vector2(0, y + 1.0), title, S_LG + 6, Color(0, 0, 0, 0.6 * a), HORIZONTAL_ALIGNMENT_CENTER, VW)
+	_text(Vector2(0, y), title, S_LG + 6, Color(1.0, 0.95, 0.82, a), HORIZONTAL_ALIGNMENT_CENTER, VW)
+	_text(Vector2(0, y + 11.0), sub, S_XS, gold, HORIZONTAL_ALIGNMENT_CENTER, VW)

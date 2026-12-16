@@ -1512,6 +1512,9 @@ func ui_click(h: Dictionary) -> void:
 	var t: String = h["t"]
 	var i: int = h["i"]
 	match t:
+		"maptab":
+			hud.map_wild = i == 1
+			_play("select", -6.0)
 		"dlg":
 			_dlg_key(KEY_E)
 		"dlgc":
@@ -1676,6 +1679,7 @@ func _on_key(key: int) -> void:
 			if not dun:
 				menu_open = true
 				menu_page = "map"
+				hud.map_wild = area == "wild"
 				_play("menu", -6.0)
 		elif key == KEY_N:
 			_cycle_music()
@@ -2841,6 +2845,9 @@ func _menu_key(key: int) -> void:
 		if key == KEY_ESCAPE or key == KEY_M or key == KEY_E:
 			menu_open = false
 			_play("menu", -6.0)
+		elif key == KEY_TAB or key == KEY_Q or key == KEY_R or key == KEY_A or key == KEY_D:
+			hud.map_wild = not hud.map_wild
+			_play("select", -6.0)
 		return
 	if menu_page == "petcare":
 		if key == KEY_ESCAPE or key == KEY_E or key == KEY_BACKSPACE:
@@ -5326,6 +5333,14 @@ const ACHIEVEMENTS := [
 	["bw4", "Nekromant gebannt", "Besiege Nekromant Morvain auf dem Friedhof", "boss_graveyard", 1, 300],
 	["welt4", "Herr der Welten", "Besiege alle 4 Endbosse der Gebiete", "@weltbosse", 4, 1000],
 	["portal10", "Torwächter", "Öffne 10 Portale durch Sieg über Gegner", "portale", 10, 150],
+	["wild1", "Ins Unbekannte", "Wandere 50 Felder weit in die Wildnis", "@wildfar", 50, 60],
+	["wild2", "Fernwanderer", "Wandere 150 Felder weit in die Wildnis", "@wildfar", 150, 250],
+	["wildbio", "Gebietsforscher", "Entdecke alle 3 seltenen Gebiete (Schnee, Herbst, Pilzwald)", "@wildbio", 3, 400],
+	["feuer3", "Lagerfeuer-Romantik", "Entzünde 3 Lagerfeuer in der Wildnis", "lagerfeuer", 3, 80],
+	["jagd10", "Jäger und Sammler", "Erlege 10 Wildtiere", "jagd", 10, 60],
+	["nest3", "Nestbrecher", "Besiege 3 Bosse in ihren Nestern", "wildbosse", 3, 300],
+	["block50", "Wildnis-Baumeister", "Setze 50 Bausteine in der Wildnis", "bloecke", 50, 150],
+	["laub10", "Laubwühler", "Durchwühle 10 Laubhaufen im Herbstwald", "laub", 10, 80],
 ]
 
 
@@ -5364,6 +5379,10 @@ func ach_value(stat: String) -> int:
 			return mx
 		"@coins":
 			return coins
+		"@wildfar":
+			return wildnis.far_tiles
+		"@wildbio":
+			return wildnis.found_bio.size()
 		"@bestiary":
 			return int(monster_progress()[0])
 		"@bestiaryall":
@@ -9654,6 +9673,46 @@ func _demo_step() -> void:
 			print("BACK ", area, " ", cave_from_wild)
 		elif f == 220:
 			_demo_shot("wm6_back")
+			get_tree().quit()
+		return
+	if OS.get_environment("DEMO_WMAP") != "":
+		if f == 2:
+			_place_wild_spots()
+			day_time = DAY_LENGTH * 0.4
+			wildnis.enter()
+			portal_scrolls = 3
+		elif f >= 3 and f < 120:
+			# eine Runde durch die Wildnis laufen, damit Gebiete erkundet werden
+			var a := float(f) * 0.06
+			var tt := Vector2i(int(cos(a) * float(f) * 0.9), int(sin(a) * float(f) * 0.9) + 8)
+			player = wildnis.ORIGIN + Vector2(tt.x * 16 + 8, tt.y * 16 + 8)
+			for cy in range(-1, 2):
+				for cx in range(-1, 2):
+					wildnis._chunk(Vector2i(floori(float(tt.x) / 32.0) + cx, floori(float(tt.y) / 32.0) + cy))
+			if f == 40:
+				wildnis.fires["0,0"] = {"lit": true, "portal": true, "name": "Lagerplatz Eichengrund", "t": [5, 7]}
+			wildnis.mobs.clear()
+		elif f == 120:
+			var bt: Vector2i = wildnis.find_kind(wildnis.SN)
+			player = wildnis.ORIGIN + Vector2(bt.x * 16 + 8, bt.y * 16 + 8)
+			for cy in range(-2, 3):
+				for cx in range(-2, 3):
+					wildnis._chunk(Vector2i(floori(float(bt.x) / 32.0) + cx, floori(float(bt.y) / 32.0) + cy))
+			wildnis.found_bio["7"] = true
+			cam.position = player
+			cam.reset_smoothing()
+		elif f == 150:
+			_demo_shot("wm1_hud")
+			menu_open = true
+			menu_page = "map"
+			hud.map_wild = true
+		elif f == 165:
+			_demo_shot("wm2_wildmap")
+			hud.map_wild = false
+		elif f == 175:
+			_demo_shot("wm3_farmmap")
+			menu_open = false
+		elif f == 185:
 			get_tree().quit()
 		return
 	if OS.get_environment("DEMO_WBIO") != "":

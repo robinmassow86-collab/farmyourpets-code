@@ -22,6 +22,7 @@ const SW := 6      # Sumpf
 const SN := 7      # Schneefeld (seltenes Gebiet weit draußen)
 const AU := 8      # Herbstwald (seltenes Gebiet weit draußen)
 const MU := 9      # Pilzwald (seltenes Gebiet ganz weit draußen)
+const IC := 10     # zugefrorener See im Schneefeld (begehbar)
 const BIOME_NAMES := {SN: "Schneefeld", AU: "Herbstwald", MU: "Pilzwald"}
 
 const TREES := ["tree1", "tree2", "pine", "ftree", "apple"]
@@ -137,8 +138,12 @@ func _tile_kind(tx: int, ty: int) -> int:
 		e = maxf(e, -0.2) * (d / 9.0)
 		m = m * (d / 9.0)
 	if e < -0.38:
+		if d > 70.0 and n_bio.get_noise_2d(tx, ty) > 0.3 + clampf((110.0 - d) / 40.0, 0.0, 1.0) * 0.2:
+			return IC
 		return WA
 	if e < -0.31:
+		if d > 70.0 and n_bio.get_noise_2d(tx, ty) > 0.3 + clampf((110.0 - d) / 40.0, 0.0, 1.0) * 0.2:
+			return SN
 		return SA
 	if e > 0.42:
 		return ST
@@ -521,8 +526,9 @@ func update(delta: float) -> void:
 	var bio := kb if BIOME_NAMES.has(kb) else -1
 	if bio != _last_bio:
 		if bio >= 0:
-			g._say("Du betrittst: %s" % BIOME_NAMES[bio])
-			if not found_bio.has(str(bio)):
+			var first := not found_bio.has(str(bio))
+			g.hud.area_banner(BIOME_NAMES[bio], "Seltenes Gebiet entdeckt!" if first else "Wildnis")
+			if first:
 				found_bio[str(bio)] = true
 				g._play("powerup", -10.0, 1.2)
 				g._stat_add("gebiete", 1)
@@ -957,6 +963,8 @@ func draw(view: Rect2) -> void:
 							Color(1.15, 1.1, 1.0))
 				SN:
 					_draw_snow_tile(pos, tx, ty, h)
+				IC:
+					_draw_ice_tile(pos, tx, ty, h)
 				AU:
 					var gca: Vector2i = g.GRASS_PLAIN[h % 4]
 					g.draw_texture_rect_region(g.TEX_TILESET, Rect2(pos, Vector2(T, T)), Rect2(gca.x, gca.y, 16, 16), Color(0.98, 0.74, 0.42))
@@ -2024,6 +2032,7 @@ func _bio_interact(ob: Dictionary, k: String, p: Vector2, tid: String) -> bool:
 				g._say("+%d Münzen im Laub" % cn)
 			else:
 				g._say("Nur raschelndes Laub")
+			g._stat_add("laub", 1)
 			for i in 8:
 				g._puff(p + Vector2(randf_range(-6, 6), -4), [Color(0.9, 0.42, 0.14), Color(0.95, 0.68, 0.2)][i % 2], Vector2(randf_range(-30, 30), randf_range(-40, -15)), 0.9, 1.0, 0.6)
 			g._play("harvest", -6.0, 0.8)
@@ -2129,3 +2138,24 @@ func find_kind(kind: int, from_d: int = 60, to_d: int = 400) -> Vector2i:
 			if _tile_kind(t.x, t.y) == kind and _tile_kind(t.x + 3, t.y) == kind and _tile_kind(t.x, t.y + 3) == kind and _tile_kind(t.x - 3, t.y) == kind:
 				return t
 	return Vector2i(999999, 999999)
+
+
+func _draw_ice_tile(pos: Vector2, tx: int, ty: int, h: int) -> void:
+	var deep := clampf(-n_elev.get_noise_2d(tx, ty) - 0.38, 0.0, 0.3) / 0.3
+	g.draw_rect(Rect2(pos, Vector2(T, T)), Color(0.66, 0.82, 0.94).lerp(Color(0.45, 0.66, 0.86), deep))
+	# Glanzstreifen und Risse
+	var sh := fposmod(float(tx + ty) * 3.0 - g.anim_t * 6.0, 40.0)
+	if sh < 6.0:
+		g.draw_line(pos + Vector2(sh * 2.0, T), pos + Vector2(sh * 2.0 + 6.0, 0), Color(1, 1, 1, 0.25), 2.0)
+	if h % 4 == 0:
+		var a := pos + Vector2(2 + h % 10, 3 + (h >> 4) % 10)
+		g.draw_line(a, a + Vector2(4, 2), Color(1, 1, 1, 0.55), 1.0)
+		g.draw_line(a + Vector2(4, 2), a + Vector2(6, 6), Color(1, 1, 1, 0.45), 1.0)
+	if h % 7 == 3:
+		g.draw_rect(Rect2(pos + Vector2(3 + (h >> 3) % 10, 3 + (h >> 6) % 10), Vector2(2, 1)), Color(0.9, 0.97, 1.0, 0.8))
+	# Schneerand am Ufer
+	for dv in [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1)]:
+		var nk := kind_at(tx + dv.x, ty + dv.y)
+		if nk != IC and nk != WA:
+			var rr := Rect2(pos, Vector2(T, 2)) if dv.y < 0 else (Rect2(pos + Vector2(0, T - 2), Vector2(T, 2)) if dv.y > 0 else (Rect2(pos, Vector2(2, T)) if dv.x < 0 else Rect2(pos + Vector2(T - 2, 0), Vector2(2, T))))
+			g.draw_rect(rr, Color(0.95, 0.97, 1.0, 0.85))
