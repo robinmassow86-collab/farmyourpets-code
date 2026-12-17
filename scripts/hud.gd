@@ -7,8 +7,8 @@ const VH := 360.0
 
 const FONT_PATH := "res://assets/fonts/Jersey10-Regular.ttf"
 ## Moderne, runde UI-Schrift (Fredoka, OFL): wird in voller Bildschirmauflösung weich gezeichnet
-const UI_FONT := "res://assets/fonts/Fredoka_600SemiBold.ttf"
-const TITLE_FONT := "res://assets/fonts/Fredoka_600SemiBold.ttf"
+const UI_FONT := "res://assets/fonts/Inter-Medium.otf"
+const TITLE_FONT := "res://assets/fonts/Inter-SemiBold.otf"
 const FS_SMALL := 9
 const FS_LARGE := 15
 var _font_md: Font
@@ -252,19 +252,19 @@ func _box(r: Rect2, kind: String) -> void:
 	if _light:
 		match kind:
 			"slot":
-				draw_style_box(_gbox("l_slot", Color(0.42, 0.36, 0.28, 0.09), Color(0.42, 0.36, 0.28, 0.28), 4, 0), r)
+				_dsb(_gbox("l_slot", Color(0.42, 0.36, 0.28, 0.09), Color(0.42, 0.36, 0.28, 0.28), 4, 0), r)
 				return
 			"sel":
-				draw_style_box(_gbox("l_sel", Color(0.85, 0.55, 0.2, 0.16), Color(0.72, 0.42, 0.14, 0.85), 4, 0), r)
+				_dsb(_gbox("l_sel", Color(0.85, 0.55, 0.2, 0.16), Color(0.72, 0.42, 0.14, 0.85), 4, 0), r)
 				return
 			"inset":
-				draw_style_box(_gbox("l_inset", Color(1, 1, 1, 0.28), Color(0.42, 0.36, 0.28, 0.22), 6, 0), r)
+				_dsb(_gbox("l_inset", Color(1, 1, 1, 0.28), Color(0.42, 0.36, 0.28, 0.22), 6, 0), r)
 				return
 			"chip":
-				draw_style_box(_gbox("l_chip", Color(0.42, 0.36, 0.28, 0.1), Color(0.42, 0.36, 0.28, 0.3), 7, 0), r)
+				_dsb(_gbox("l_chip", Color(0.42, 0.36, 0.28, 0.1), Color(0.42, 0.36, 0.28, 0.3), 7, 0), r)
 				return
 			"chip_on", "pill":
-				draw_style_box(_gbox("l_chipon", Color(0.62, 0.32, 0.14, 0.92), Color(0.48, 0.22, 0.1, 1.0), 7, 0), r)
+				_dsb(_gbox("l_chipon", Color(0.62, 0.32, 0.14, 0.92), Color(0.48, 0.22, 0.1, 1.0), 7, 0), r)
 				return
 			"btn_a", "row":
 				_tb_frame(r, true)
@@ -273,14 +273,14 @@ func _box(r: Rect2, kind: String) -> void:
 				_tb_frame(r, false)
 				return
 			"panel", "page":
-				draw_style_box(_gbox("l_panel", Color(0.99, 0.96, 0.88, 0.97), Color(0.42, 0.36, 0.28, 0.45), 6, 3), r)
+				_dsb(_gbox("l_panel", Color(0.99, 0.96, 0.88, 0.97), Color(0.42, 0.36, 0.28, 0.45), 6, 3), r)
 				return
 
 	if FLAT_KINDS.has(kind):
 		var fk: Array = FLAT_KINDS[kind]
 		if BLUR_KINDS.has(kind):
 			blur_rect(r, BLUR_KINDS[kind])
-		draw_style_box(_gbox("f_" + kind, fk[0], fk[1], int(fk[2]), int(fk[3])), r)
+		_dsb(_gbox("f_" + kind, fk[0], fk[1], int(fk[2]), int(fk[3])), r)
 		if kind == "page" or kind == "panel":
 			draw_rect(Rect2(r.position.x + 6, r.position.y + 1, r.size.x - 12, 1), Color(1, 0.9, 0.7, 0.12))
 		return
@@ -293,8 +293,8 @@ func _box(r: Rect2, kind: String) -> void:
 			_sb[key] = _tex_box(td[0], td[1], td[2])
 			_sb["sh_" + kind] = _make_box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 10, true)
 		if kind == "page" or kind == "panel":
-			draw_style_box(_sb["sh_" + kind], r.grow(-2.0))
-		draw_style_box(_sb[key], r)
+			_dsb(_sb["sh_" + kind], r.grow(-2.0))
+		_dsb(_sb[key], r)
 		if kind == "page":
 			# atmendes Leuchten am Rand und ein langsamer Lichtlauf
 			var gl := 0.5 + 0.5 * sin(_t * 1.6)
@@ -335,7 +335,7 @@ func _box(r: Rect2, kind: String) -> void:
 	if BLUR_KINDS.has(kind):
 		blur_rect(r, BLUR_KINDS[kind])
 	var sbx: StyleBoxFlat = _sb[kind]
-	draw_style_box(sbx, r)
+	_dsb(sbx, r)
 	if kind == "panel" or kind == "page":
 		# feiner Glanz oben und leichter Verlauf
 		var rad: float = 8.0 if kind == "panel" else 12.0
@@ -1156,7 +1156,7 @@ func _draw_dialog() -> void:
 	for k in 4:
 		var gsh := cr0.grow(2.0 + k * 2.0)
 		gsh.position.y += 4.0
-		draw_style_box(_gbox("dlg_sh", Color(0, 0, 0, 0.08), Color(0, 0, 0, 0), 14, 0), gsh)
+		_dsb(_gbox("dlg_sh", Color(0, 0, 0, 0.08), Color(0, 0, 0, 0), 14, 0), gsh)
 	blur_rect(cr0, 5.0)
 	_grad_rr(cr0, 12.0, Color(UI_TOP.r, UI_TOP.g, UI_TOP.b, 0.95), Color(UI_BOT.r, UI_BOT.g, UI_BOT.b, 0.96))
 	_rim_rr(cr0, 12.0, Color(0, 0, 0, 0.6))
@@ -1552,7 +1552,7 @@ func _draw_quest() -> void:
 	var hh: float = 15.0 + 26.0 * _qanim
 	var r := Rect2(6, 27, 128, hh)
 	blur_rect(r, 6.0)
-	draw_style_box(_sbf("qcard", Color(0.09, 0.06, 0.14, 0.76), Color(1.0, 0.85, 0.6, 0.18), 7, Color(0, 0, 0, 0.25), 3), r)
+	_dsb(_sbf("qcard", Color(0.09, 0.06, 0.14, 0.76), Color(1.0, 0.85, 0.6, 0.18), 7, Color(0, 0, 0, 0.25), 3), r)
 	var head := Rect2(r.position.x, r.position.y, r.size.x, 15.0)
 	_hit(head, "qtoggle", 0)
 	var hov: bool = _is_hover("qtoggle", 0)
@@ -1655,7 +1655,7 @@ func temperature(dusk: float) -> int:
 func _draw_daycard(dusk: float) -> void:
 	var r := Rect2(VW - 128.0, 5.0, 122.0, 52.0)
 	blur_rect(r, 7.0)
-	draw_style_box(_sbf("hbf_day", Color(0.05, 0.05, 0.08, 0.7), Color(1.0, 0.8, 0.45, 0.35), 8, Color(0, 0, 0, 0.35), 4), r)
+	_dsb(_sbf("hbf_day", Color(0.05, 0.05, 0.08, 0.7), Color(1.0, 0.8, 0.45, 0.35), 8, Color(0, 0, 0, 0.35), 4), r)
 	draw_rect(Rect2(r.position.x + 8, r.position.y + 1, r.size.x - 16, 1), Color(1.0, 0.9, 0.62, 0.25))
 	# Zeile 1: lebendiges Himmelsfenster, Jahreszeit + Tag, Jahr, Wochentag
 	_draw_sky_window(Rect2(r.position.x + 5, r.position.y + 4, 40, 19), dusk)
@@ -2088,7 +2088,7 @@ func _draw_wildmap() -> void:
 	if tip != "":
 		var lw := _tw(tip, S_XS) + 8.0
 		var tr := Rect2(mouse.x - lw * 0.5, mouse.y - 18.0, lw, 11.0)
-		draw_style_box(_gbox("map_tag", Color(0.99, 0.96, 0.88, 0.97), Color(0.55, 0.38, 0.2, 0.8), 4, 2), tr)
+		_dsb(_gbox("map_tag", Color(0.99, 0.96, 0.88, 0.97), Color(0.55, 0.38, 0.2, 0.8), 4, 2), tr)
 		_text(Vector2(tr.position.x, tr.position.y + 8.0), tip, S_XS, C_ACC, HORIZONTAL_ALIGNMENT_CENTER, lw)
 	# Legende links
 	var lx := r.position.x + 16.0
@@ -2166,7 +2166,7 @@ func _draw_map_tabs() -> void:
 		var on: bool = (i == 1) == map_wild
 		_hit(tr, "maptab", i)
 		var hov := _is_hover("maptab", i)
-		draw_style_box(_gbox("maptab%d" % int(on), Color(0.96, 0.9, 0.74) if on else Color(0.82, 0.72, 0.55, 0.92), Color(0.55, 0.38, 0.2, 0.9), 4, 1), tr)
+		_dsb(_gbox("maptab%d" % int(on), Color(0.96, 0.9, 0.74) if on else Color(0.82, 0.72, 0.55, 0.92), Color(0.55, 0.38, 0.2, 0.9), 4, 1), tr)
 		_text(Vector2(tr.position.x, tr.position.y + 9.0), str(labs[i]), S_XS, C_ACC if on or hov else C_TXT, HORIZONTAL_ALIGNMENT_CENTER, tr.size.x)
 
 
@@ -2175,7 +2175,7 @@ func _draw_wild_minimap() -> void:
 	var w = game.wildnis
 	var r := Rect2(VW - 128.0, 61.0, 122.0, 38.0)
 	blur_rect(r, 7.0)
-	draw_style_box(_sbf("hbf_day", Color(0.05, 0.05, 0.08, 0.7), Color(1.0, 0.8, 0.45, 0.35), 8, Color(0, 0, 0, 0.35), 4), r)
+	_dsb(_sbf("hbf_day", Color(0.05, 0.05, 0.08, 0.7), Color(1.0, 0.8, 0.45, 0.35), 8, Color(0, 0, 0, 0.35), 4), r)
 	var inner := r.grow(-3.0)
 	var cpx := 22.0
 	var center: Vector2 = (game.player - w.ORIGIN) / 16.0 / 32.0
@@ -2292,7 +2292,7 @@ func _draw_bigmap_body() -> void:
 		if hv:
 			var lw := _tw(str(pl2[0]), S_XS) + 8.0
 			var tr := Rect2(mp2.x - lw * 0.5, mp2.y - 20.0, lw, 11.0)
-			draw_style_box(_gbox("map_tag", Color(0.99, 0.96, 0.88, 0.97), Color(0.55, 0.38, 0.2, 0.8), 4, 2), tr)
+			_dsb(_gbox("map_tag", Color(0.99, 0.96, 0.88, 0.97), Color(0.55, 0.38, 0.2, 0.8), 4, 2), tr)
 			_text(Vector2(tr.position.x, tr.position.y + 8.0), str(pl2[0]), S_XS, C_ACC, HORIZONTAL_ALIGNMENT_CENTER, lw)
 	# Spieler
 	var pp: Vector2 = game.outdoor_pos if game.indoor else game.player
@@ -2505,6 +2505,44 @@ func _draw_hotbar() -> void:
 
 
 ## Glas-Leiste hinter einer Slot-Reihe (Wenrexa Hologram + weiche Glow-Kanten)
+## Feine Rahmen: StyleBoxen in dreifacher Auflösung zeichnen -> Rahmen nur 1 Bildschirmpixel dick
+const FINE := 3.0
+var _sb3 := {}
+
+
+func _dsb(sb: StyleBox, r: Rect2) -> void:
+	var f := sb as StyleBoxFlat
+	if f == null:
+		draw_style_box(sb, r)
+		return
+	var k := f.get_instance_id()
+	var s3: StyleBoxFlat = _sb3.get(k)
+	if s3 == null:
+		s3 = StyleBoxFlat.new()
+		s3.anti_aliasing = true
+		s3.corner_detail = 8
+		_sb3[k] = s3
+	s3.bg_color = f.bg_color
+	s3.border_color = f.border_color
+	s3.border_width_left = 1 if f.border_width_left > 0 else 0
+	s3.border_width_right = 1 if f.border_width_right > 0 else 0
+	s3.border_width_top = 1 if f.border_width_top > 0 else 0
+	s3.border_width_bottom = 1 if f.border_width_bottom > 0 else 0
+	# Ecken deutlich weniger rund (eleganter), Schatten mitskaliert
+	s3.corner_radius_top_left = int(float(f.corner_radius_top_left) * FINE * 0.45)
+	s3.corner_radius_top_right = int(float(f.corner_radius_top_right) * FINE * 0.45)
+	s3.corner_radius_bottom_left = int(float(f.corner_radius_bottom_left) * FINE * 0.45)
+	s3.corner_radius_bottom_right = int(float(f.corner_radius_bottom_right) * FINE * 0.45)
+	s3.shadow_color = f.shadow_color
+	s3.shadow_size = int(float(f.shadow_size) * FINE)
+	s3.shadow_offset = f.shadow_offset * FINE
+	s3.draw_center = f.draw_center
+	var tf := draw_transform_now * Transform2D(0.0, Vector2(1.0 / FINE, 1.0 / FINE), 0.0, r.position)
+	draw_set_transform_matrix(tf)
+	draw_style_box(s3, Rect2(Vector2.ZERO, r.size * FINE))
+	draw_set_transform_matrix(draw_transform_now)
+
+
 func _sbf(key: String, bg: Color, border: Color, rad: int, sh: Color = Color(0, 0, 0, 0), shs: int = 0, bw: int = 1) -> StyleBoxFlat:
 	if _light and bg.get_luminance() < 0.35:
 		# auf Papier: helle Karte, Rahmenfarbe kräftiger
@@ -2534,7 +2572,7 @@ func _hb_bar(r: Rect2) -> void:
 	if not _sb.has("hb_bar"):
 		_sb["hb_bar"] = _tex_box("hb_bar", 7, Color(1, 1, 1, 0.5))
 	blur_rect(r, 3.0)
-	draw_style_box(_sbf("hbf_bar", Color(0.05, 0.05, 0.08, 0.66), Color(1.0, 0.8, 0.45, 0.32), 7, Color(0, 0, 0, 0.35), 3), r)
+	_dsb(_sbf("hbf_bar", Color(0.05, 0.05, 0.08, 0.66), Color(1.0, 0.8, 0.45, 0.32), 7, Color(0, 0, 0, 0.35), 3), r)
 	# Glanzlinie oben, langsam wandernder Lichtpunkt
 	draw_rect(Rect2(r.position.x + 7, r.position.y + 1, r.size.x - 14, 1), Color(1.0, 0.9, 0.62, 0.22))
 	var gx := r.position.x + 7.0 + fmod(_t * 22.0 + r.position.x, maxf(1.0, r.size.x - 14.0))
@@ -2546,7 +2584,7 @@ func _hb_slot(r: Rect2, sel: bool, hv: bool, glow: Color, seed: int) -> void:
 		var pulse := 0.5 + 0.5 * sin(_t * 4.0)
 		var gsb := _sbf("hbf_sel", Color(0.62, 0.45, 0.18, 0.42), Color(1.0, 0.8, 0.45, 0.95), 5, Color(1.0, 0.8, 0.45, 0.55), 5)
 		gsb.shadow_color = Color(1.0, 0.8, 0.45, 0.3 + 0.3 * pulse)
-		draw_style_box(gsb, r)
+		_dsb(gsb, r)
 		draw_rect(Rect2(r.position.x + 3, r.position.y + 1, r.size.x - 6, 1), Color(1, 1, 1, 0.45))
 		# Lichtpunkt läuft um den gewählten Slot
 		var per := (r.size.x + r.size.y) * 2.0
@@ -2570,7 +2608,7 @@ func _hb_slot(r: Rect2, sel: bool, hv: bool, glow: Color, seed: int) -> void:
 		var sb := _sbf("hbf_slot", Color(0.04, 0.08, 0.11, 0.78), bcol, 5)
 		sb.border_color = bcol if not hv else Color(1.0, 0.9, 0.62, 0.85)
 		sb.bg_color = Color(0.06, 0.06, 0.09, 0.78) if not hv else Color(0.2, 0.16, 0.1, 0.85)
-		draw_style_box(sb, r)
+		_dsb(sb, r)
 		draw_rect(Rect2(r.position.x + 3, r.position.y + 1, r.size.x - 6, 1), Color(1, 1, 1, 0.1))
 		if glow.a > 0.0:
 			draw_rect(r.grow(-2.0), Color(glow.r, glow.g, glow.b, 0.08))
@@ -2589,7 +2627,7 @@ func _hb_icon(tex: Texture2D, r: Rect2, size: float) -> void:
 
 func _hb_label(r: Rect2, s: String) -> void:
 	blur_rect(r, 2.0)
-	draw_style_box(_sbf("hbf_lbl", Color(0.05, 0.05, 0.08, 0.72), Color(1.0, 0.8, 0.45, 0.45), 6, Color(1.0, 0.8, 0.45, 0.15), 3), r)
+	_dsb(_sbf("hbf_lbl", Color(0.05, 0.05, 0.08, 0.72), Color(1.0, 0.8, 0.45, 0.45), 6, Color(1.0, 0.8, 0.45, 0.15), 3), r)
 	_text(Vector2(r.position.x, r.position.y + 9.5), s, S_XS + 1, C_ACC, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 
 
@@ -2638,7 +2676,7 @@ func _tb_frame(r: Rect2, sel: bool, a: float = 1.0) -> void:
 		sb.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
 		_sb[key] = sb
 	draw_rect(Rect2(r.position + Vector2(1, 2), r.size), Color(0, 0, 0, 0.18 * a))
-	draw_style_box(_sb[key], r)
+	_dsb(_sb[key], r)
 
 
 func _page(r: Rect2, title: String) -> void:
@@ -2783,7 +2821,7 @@ func _toggle(p: Vector2, on: bool, sel: bool) -> void:
 	var r := Rect2(p.x + 2, p.y + 1, 22, 11)
 	_sb["tg_on2"] = _sb.get("tg_on2", _make_box(Color(0.86, 0.6, 0.18, 1.0), Color(0.62, 0.4, 0.1, 1.0), 6, false))
 	_sb["tg_off2"] = _sb.get("tg_off2", _make_box(Color(0.72, 0.7, 0.66, 1.0), Color(0.55, 0.53, 0.5, 1.0), 6, false))
-	draw_style_box(_sb["tg_on2"] if on else _sb["tg_off2"], r)
+	_dsb(_sb["tg_on2"] if on else _sb["tg_off2"], r)
 	var kx := r.position.x + (16.5 if on else 5.5)
 	draw_circle(Vector2(kx, r.position.y + 6.0), 4.2, Color(0, 0, 0, 0.18))
 	draw_circle(Vector2(kx, r.position.y + 5.5), 4.0, Color(1, 0.99, 0.95))
@@ -3053,7 +3091,7 @@ func _small_btn(r: Rect2, label: String, t: String, i: int, on: bool = true) -> 
 		_text(Vector2(r.position.x, r.position.y + r.size.y * 0.5 + 3.5), label, S_SM, Color(0.36, 0.2, 0.1) if on else C_MUT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		return
 	var bg := Color(0.45, 0.33, 0.15, 0.8) if hv and on else Color(0.07, 0.07, 0.1, 0.85)
-	draw_style_box(_sbf("hbf_sb%d%d" % [int(hv), int(on)], bg, Color(1.0, 0.8, 0.45, 0.7 if on else 0.2), 4), r)
+	_dsb(_sbf("hbf_sb%d%d" % [int(hv), int(on)], bg, Color(1.0, 0.8, 0.45, 0.7 if on else 0.2), 4), r)
 	_text(Vector2(r.position.x, r.position.y + r.size.y * 0.5 + 3.5), label, S_SM, (C_ACC if hv else C_TXT) if on else C_MUT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 
 
@@ -3162,8 +3200,8 @@ func _draw_hero_body() -> void:
 	if dragging:
 		var dst_sto: bool = wzone_sto.has_point(get_local_mouse_position())
 		var dst_act: bool = wzone_act.has_point(get_local_mouse_position())
-		draw_style_box(_sbf("hbf_wz_a", Color(0.9, 0.7, 0.3, 0.10 if dst_act else 0.03), Color(1.0, 0.8, 0.45, 0.8 if dst_act else 0.25), 5), wzone_act)
-		draw_style_box(_sbf("hbf_wz_s", Color(0.9, 0.7, 0.3, 0.10 if dst_sto else 0.03), Color(1.0, 0.8, 0.45, 0.8 if dst_sto else 0.25), 5), wzone_sto)
+		_dsb(_sbf("hbf_wz_a", Color(0.9, 0.7, 0.3, 0.10 if dst_act else 0.03), Color(1.0, 0.8, 0.45, 0.8 if dst_act else 0.25), 5), wzone_act)
+		_dsb(_sbf("hbf_wz_s", Color(0.9, 0.7, 0.3, 0.10 if dst_sto else 0.03), Color(1.0, 0.8, 0.45, 0.8 if dst_sto else 0.25), 5), wzone_sto)
 	for i in n_act:
 		var wid: String = game.weapons[i]
 		var ry: float = wy + 6.0 + i * 15.0
@@ -3209,7 +3247,7 @@ func _draw_hero_body() -> void:
 	if dragging:
 		var gm := get_local_mouse_position()
 		var gid: String = str(wdrag["id"])
-		draw_style_box(_sbf("hbf_ghost", Color(0.07, 0.07, 0.1, 0.92), Color(1.0, 0.8, 0.45, 0.9), 5, Color(1.0, 0.8, 0.45, 0.35), 5), Rect2(gm + Vector2(8, -8), Vector2(104, 18)))
+		_dsb(_sbf("hbf_ghost", Color(0.07, 0.07, 0.1, 0.92), Color(1.0, 0.8, 0.45, 0.9), 5, Color(1.0, 0.8, 0.45, 0.35), 5), Rect2(gm + Vector2(8, -8), Vector2(104, 18)))
 		draw_texture_rect(game.dungeon.wp_tex[int(game.WEAPONS[gid]["icon"])], Rect2(gm + Vector2(11, -5), Vector2(12, 12)), false)
 		_text(Vector2(gm.x + 26, gm.y + 5), str(game.WEAPONS[gid]["name"]), S_XS + 1, C_ACC)
 
@@ -3278,7 +3316,7 @@ func _draw_petcare() -> void:
 		var v: float = float(p[nd[1]])
 		_text(Vector2(r.position.x + 18, y + 7), str(nd[0]), S_SM, C_TXT)
 		var br := Rect2(r.position.x + 80, y, 190, 8)
-		draw_style_box(_sbf("hbf_need", Color(0.05, 0.05, 0.08, 0.8), Color(1.0, 0.8, 0.45, 0.25), 4), br)
+		_dsb(_sbf("hbf_need", Color(0.05, 0.05, 0.08, 0.8), Color(1.0, 0.8, 0.45, 0.25), 4), br)
 		var c: Color = nd[2]
 		if v < 25.0:
 			c = c.lerp(Color(1.0, 0.3, 0.3), 0.5 + 0.5 * sin(_t * 6.0))
@@ -3292,9 +3330,9 @@ func _draw_petcare() -> void:
 		var b := Rect2(r.position.x + 14 + i * (bw + 4.0), r.end.y - 50.0, bw, 20.0)
 		_hit(b, "pcare", i)
 		var hv := _is_hover("pcare", i)
-		draw_style_box(_sbf("hbf_pbtn", Color(0.07, 0.07, 0.1, 0.85), Color(1.0, 0.8, 0.45, 0.4), 6), b)
+		_dsb(_sbf("hbf_pbtn", Color(0.07, 0.07, 0.1, 0.85), Color(1.0, 0.8, 0.45, 0.4), 6), b)
 		if hv:
-			draw_style_box(_sbf("hbf_pbtn_h", Color(0.45, 0.33, 0.15, 0.7), Color(1.0, 0.9, 0.62, 0.95), 6, Color(1.0, 0.8, 0.45, 0.4), 4), b)
+			_dsb(_sbf("hbf_pbtn_h", Color(0.45, 0.33, 0.15, 0.7), Color(1.0, 0.9, 0.62, 0.95), 6, Color(1.0, 0.8, 0.45, 0.4), 4), b)
 		_text(Vector2(b.position.x, b.position.y + 13.5), labels[i], S_SM, C_ACC if hv else C_TXT, HORIZONTAL_ALIGNMENT_CENTER, b.size.x)
 	var info := "Tierfutter: %d" % pc.food
 	if not pc.has_toy(str(p["sp"])):
@@ -3757,7 +3795,7 @@ func _draw_book_base(tab_page: String) -> Array:
 		for k in 6:
 			var g := book.grow(2.0 + k * 2.5)
 			g.position.y += 4.0
-			draw_style_box(_gbox("shl_sh", Color(0, 0, 0, 0.07), Color(0, 0, 0, 0), 16, 0), g)
+			_dsb(_gbox("shl_sh", Color(0, 0, 0, 0.07), Color(0, 0, 0, 0), 16, 0), g)
 		blur_rect(book, 6.0)
 		_grad_rr(book, 12.0, Color(UI_TOP.r, UI_TOP.g, UI_TOP.b, 0.97), Color(UI_BOT.r, UI_BOT.g, UI_BOT.b, 0.98))
 		_rim_rr(book, 12.0, Color(0, 0, 0, 0.6))
@@ -3878,9 +3916,9 @@ func _draw_guide() -> void:
 		_hit(rr2, "gitem", i)
 		var locked: bool = bool(list[i].get("locked", false))
 		if i == sel:
-			draw_style_box(_gbox("g_sel", Color(0.85, 0.55, 0.2, 0.16), Color(0.72, 0.42, 0.14, 0.75), 4, 0), rr2)
+			_dsb(_gbox("g_sel", Color(0.85, 0.55, 0.2, 0.16), Color(0.72, 0.42, 0.14, 0.75), 4, 0), rr2)
 		elif _is_hover("gitem", i):
-			draw_style_box(_gbox("g_hov", Color(0.5, 0.32, 0.15, 0.08), Color(0, 0, 0, 0), 4, 0), rr2)
+			_dsb(_gbox("g_hov", Color(0.5, 0.32, 0.15, 0.08), Color(0, 0, 0, 0), 4, 0), rr2)
 		var ic: String = str(list[i]["icon"])
 		var off := 8.0
 		if ic != "":
@@ -3907,7 +3945,7 @@ func _draw_guide() -> void:
 		var bgc := Color(0.15, 0.17, 0.3, 1.0)
 		if bool(d.get("boss", false)):
 			bgc = Color(0.28, 0.14, 0.2, 1.0)
-		draw_style_box(_gbox("g_pbox%d" % (1 if bool(d.get("boss", false)) else 0), bgc, Color(0.78, 0.6, 0.25, 0.9), 4, 0), pb)
+		_dsb(_gbox("g_pbox%d" % (1 if bool(d.get("boss", false)) else 0), bgc, Color(0.78, 0.6, 0.25, 0.9), 4, 0), pb)
 		for k2 in 5:
 			draw_circle(pb.get_center() + Vector2(0, 8), 44.0 - float(k2) * 8.0, Color(1, 1, 1, 0.03))
 		draw_rect(Rect2(pb.position.x + 6, pb.end.y - 14, pb.size.x - 12, 2), Color(0, 0, 0, 0.25))
@@ -3922,7 +3960,7 @@ func _draw_guide() -> void:
 		var tx := dx
 		if di != "":
 			var ib := Rect2(dx - 2, ty0 + 16.0, 42, 42)
-			draw_style_box(_gbox("g_icon", Color(0.5, 0.32, 0.15, 0.1), Color(0.72, 0.5, 0.25, 0.7), 6, 0), ib)
+			_dsb(_gbox("g_icon", Color(0.5, 0.32, 0.15, 0.1), Color(0.72, 0.5, 0.25, 0.7), 6, 0), ib)
 			_bk_icon(di, Vector2(dx + 1, ty0 + 19.0), 36.0)
 			tx = dx + 50.0
 		_text(Vector2(tx, ty0 + 42.0), str(d["t"]), _fit_size(str(d["t"]), S_LG + 2, maxw - (tx - dx)), BK_TITLE)
@@ -4077,22 +4115,22 @@ func _draw_hearts() -> void:
 ## ---------------------------------------------------------------- Feine Rahmen (schmal, elegant)
 func _fpanel(r: Rect2, accent: Color = Color(1.0, 0.82, 0.5, 0.32), fill: Color = Color(0.055, 0.045, 0.085, 0.88)) -> void:
 	draw_rect(r, fill)
-	draw_rect(r, accent, false, 1.0)
-	draw_line(Vector2(r.position.x + 1, r.position.y + 1), Vector2(r.end.x - 1, r.position.y + 1), Color(1, 1, 1, 0.06), 1.0)
+	draw_rect(r, accent, false, 0.4)
+	draw_line(Vector2(r.position.x + 0.5, r.position.y + 0.6), Vector2(r.end.x - 0.5, r.position.y + 0.6), Color(1, 1, 1, 0.07), 0.35)
 
 
 func _fbtn(r: Rect2, label: String, t: String, i: int = 0, on: bool = true, hot: bool = false) -> void:
 	_hit(r, t, i)
 	var hv := _is_hover(t, i) and on
 	draw_rect(r, Color(0.9, 0.7, 0.35, 0.22 if hv else (0.14 if hot and on else 0.05)))
-	draw_rect(r, Color(1.0, 0.82, 0.5, 0.75 if hv else (0.5 if hot and on else 0.25)), false, 1.0)
+	draw_rect(r, Color(1.0, 0.82, 0.5, 0.75 if hv else (0.5 if hot and on else 0.25)), false, 0.4)
 	_text(Vector2(r.position.x, r.position.y + r.size.y * 0.5 + 3.0), label, S_XS, (UI_GOLD if hv or hot else C_TXT) if on else UI_DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 
 
 ## Ein Skill-Symbol mit dünnem Rahmen in Klassenfarbe
 func _skill_icon(r: Rect2, s: Dictionary, col: Color, dim: bool) -> void:
 	draw_rect(r, Color(0.03, 0.025, 0.05, 0.9))
-	draw_rect(r, Color(col.r, col.g, col.b, 0.35 if dim else 0.85), false, 1.0)
+	draw_rect(r, Color(col.r, col.g, col.b, 0.35 if dim else 0.85), false, 0.4)
 	var ic := r.grow(-maxf(2.0, r.size.x * 0.14))
 	draw_texture_rect(_u3(str(s.get("ic", "rpg_swords"))), ic, false, Color(1, 1, 1, 0.3) if dim else Color(1, 1, 1, 1))
 	if str(s.get("k", "")) == "pas":
@@ -4180,7 +4218,7 @@ func _draw_combat_bar() -> void:
 			_text(Vector2(r.position.x, r.end.y - 1.0), str(hs), S_XS - 3, C_TXT if hs > 0 else C_MUT, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 1.0)
 			if hv:
 				tip = "Heimkehr-Schriftrolle - sofort nach Hause (auch Taste Z)"
-		draw_rect(r, Color(col.r, col.g, col.b, 0.8) if hv else Color(1.0, 0.82, 0.5, 0.28), false, 1.0)
+		draw_rect(r, Color(col.r, col.g, col.b, 0.8) if hv else Color(1.0, 0.82, 0.5, 0.28), false, 0.4)
 		_text(Vector2(r.position.x + 2.0, r.position.y + 6.5), key, S_XS - 3, Color(1, 1, 1, 0.7))
 	if game.shield_t > 0.0:
 		_text(Vector2(panel.position.x, panel.position.y - 3.0), "Schutz %ds" % ceili(game.shield_t), S_XS - 1, C_GOOD)
@@ -4530,7 +4568,7 @@ func _draw_action_bar(bar: Rect2) -> void:
 		var gl := 0.5 + 0.5 * sin(_t * 4.0)
 		var ssb := _sbf("hbf_spell", Color(0, 0, 0, 0), Color(0.75, 0.6, 1.0, 0.8), 7, Color(0.6, 0.4, 1.0, 0.5), 4)
 		ssb.shadow_color = Color(0.6, 0.4, 1.0, 0.2 + 0.35 * gl)
-		draw_style_box(ssb, sr)
+		_dsb(ssb, sr)
 	if _is_hover("skill", 0):
 		var tip := "Zauber: %s (Rechtsklick oder F)" % str(game.SPELL_NAMES[kind])
 		var tw := _tw(tip, S_XS + 1) + 14.0
@@ -5368,7 +5406,7 @@ func _draw_achievements() -> void:
 			if hv:
 				sel = i
 				sel_cell = cell
-				draw_style_box(_gbox("g_sel", Color(0.85, 0.55, 0.2, 0.16), Color(0.72, 0.42, 0.14, 0.75), 4, 0), cell)
+				_dsb(_gbox("g_sel", Color(0.85, 0.55, 0.2, 0.16), Color(0.72, 0.42, 0.14, 0.75), 4, 0), cell)
 			var v: int = mini(game.ach_value(str(a[3])), int(a[4]))
 			var tier := _ach_tier(int(a[5]))
 			_ach_badge(Vector2(cx + cw * 0.5, cy + 14.0), 11.0 if not hv else 12.0, str(a[0]), tier, ok, float(v) / float(a[4]), float(i) * 0.37)
@@ -5399,7 +5437,7 @@ func _draw_achievements() -> void:
 		var tr := Rect2(clampf(sel_cell.get_center().x - tw * 0.5, 100.0, VW - tw - 100.0), sel_cell.end.y + 2.0, tw, 38.0)
 		if tr.end.y > VH - 10.0:
 			tr.position.y = sel_cell.position.y - tr.size.y - 2.0
-		draw_style_box(_gbox("g_tip", Color(0.1, 0.12, 0.24, 0.96), Color(0.8, 0.62, 0.25, 0.9), 4, 4), tr)
+		_dsb(_gbox("g_tip", Color(0.1, 0.12, 0.24, 0.96), Color(0.8, 0.62, 0.25, 0.9), 4, 4), tr)
 		_text(Vector2(tr.position.x + 8, tr.position.y + 12), str(sa[1]), S_SM, Color("ffd166"))
 		_text(Vector2(tr.position.x + 8, tr.position.y + 23), str(sa[2]), S_XS, Color("f4f7ff"))
 		var right := "%s  ·  %s" % [TIER_NAMES[st], ("geschafft" if sok else "%d / %d" % [sv, int(sa[4])])]
@@ -5534,7 +5572,7 @@ func _title_atmo(tt: float, a: float) -> void:
 func _cover(r: Rect2, a: float = 1.0) -> void:
 	# Ledereinband: dunkles Rotbraun mit Verlauf, Prägerand, Steppnaht und goldenen Eckbeschlägen
 	_grad_rr(r, 10.0, Color(0.42, 0.17, 0.12, a), Color(0.24, 0.09, 0.07, a))
-	_rim_rr(r, 10.0, Color(0.1, 0.03, 0.02, 0.9 * a), 1.0)
+	_rim_rr(r, 10.0, Color(0.1, 0.03, 0.02, 0.9 * a), 0.4)
 	for k in 3:
 		draw_circle(r.position + Vector2(r.size.x * 0.3, 20), 120.0 - k * 30.0, Color(1.0, 0.7, 0.45, 0.015 * a))
 	var st := r.grow(-5.0)
@@ -5552,7 +5590,7 @@ func _cover(r: Rect2, a: float = 1.0) -> void:
 		else:
 			p0 += Vector2(0, st.size.y - (d - st.size.x * 2.0 - st.size.y))
 		draw_rect(Rect2(p0 - Vector2(1, 0.5), Vector2(2.5, 1)), Color(0.95, 0.75, 0.45, 0.45 * a))
-	_rim_rr(r.grow(-3.0), 8.0, Color(0.85, 0.62, 0.3, 0.55 * a), 1.0)
+	_rim_rr(r.grow(-3.0), 8.0, Color(0.85, 0.62, 0.3, 0.55 * a), 0.4)
 	draw_line(Vector2(r.position.x + 12, r.position.y + 1.5), Vector2(r.end.x - 12, r.position.y + 1.5), Color(1, 0.85, 0.7, 0.2 * a), 1.0)
 	for cp in [[r.position, Vector2(1, 1)], [Vector2(r.end.x, r.position.y), Vector2(-1, 1)], [Vector2(r.position.x, r.end.y), Vector2(1, -1)], [r.end, Vector2(-1, -1)]]:
 		var c: Vector2 = cp[0]
@@ -5648,7 +5686,7 @@ func _draw_slots(tt: float) -> void:
 		for k in 4:
 			var gsh := r.grow(2.0 + k * 2.0)
 			gsh.position.y += 4.0
-			draw_style_box(_gbox("slt_sh", Color(0, 0, 0, 0.08), Color(0, 0, 0, 0), 14, 0), gsh)
+			_dsb(_gbox("slt_sh", Color(0, 0, 0, 0.08), Color(0, 0, 0, 0), 14, 0), gsh)
 		_grad_rr(r, 12.0, Color(UI_TOP.r, UI_TOP.g, UI_TOP.b, 0.95), Color(UI_BOT.r, UI_BOT.g, UI_BOT.b, 0.96))
 		_rim_rr(r, 12.0, UI_GOLD if sel else Color(1.0, 0.8, 0.45, 0.4), 1.5 if sel else 1.0)
 		if sel:
@@ -5831,7 +5869,7 @@ func _draw_crop_card() -> void:
 	r.position.y = maxf(r.position.y, 40.0)
 	var a := _cc_a
 	draw_rect(r.grow(1.0), Color(0, 0, 0, 0.25 * a))
-	draw_style_box(_sbf("hbf_crop", Color(0.05, 0.05, 0.08, 0.78), Color(1.0, 0.8, 0.45, 0.4), 6, Color(0, 0, 0, 0.3), 3), r)
+	_dsb(_sbf("hbf_crop", Color(0.05, 0.05, 0.08, 0.78), Color(1.0, 0.8, 0.45, 0.4), 6, Color(0, 0, 0, 0.3), 3), r)
 	if a < 1.0:
 		draw_rect(r, Color(0, 0, 0, 0.0))
 	_text(Vector2(r.position.x, r.position.y + 10.0), title, S_SM, Color(1.0, 0.95, 0.82, a), HORIZONTAL_ALIGNMENT_CENTER, w)
@@ -5906,7 +5944,7 @@ func _draw_mon_book(pl: Rect2, pr: Rect2, list: Array, sel: int) -> void:
 	var boss: bool = bool(d.get("boss", false))
 	var pb := Rect2(dx, ty0 + 14.0, maxw, 78.0)
 	var bgc := Color(0.28, 0.14, 0.2, 1.0) if boss else Color(0.15, 0.17, 0.3, 1.0)
-	draw_style_box(_gbox("g_pbox%d" % (1 if boss else 0), bgc, Color(0.78, 0.6, 0.25, 0.9), 4, 0), pb)
+	_dsb(_gbox("g_pbox%d" % (1 if boss else 0), bgc, Color(0.78, 0.6, 0.25, 0.9), 4, 0), pb)
 	for k2 in 5:
 		draw_circle(pb.get_center() + Vector2(0, 8), 42.0 - float(k2) * 8.0, Color(1, 1, 1, 0.03))
 	draw_rect(Rect2(pb.position.x + 6, pb.end.y - 14, pb.size.x - 12, 2), Color(0, 0, 0, 0.25))
@@ -5921,7 +5959,7 @@ func _draw_mon_book(pl: Rect2, pr: Rect2, list: Array, sel: int) -> void:
 		var tl := "gezähmt x%d" % nt
 		var tw := _tw(tl, S_XS) + 10.0
 		var tr := Rect2(pb.end.x - tw - 4.0, pb.position.y + 4.0, tw, 10.0)
-		draw_style_box(_gbox("mb_tag", Color(0.35, 0.25, 0.05, 0.9), MB_TAMED, 3, 1), tr)
+		_dsb(_gbox("mb_tag", Color(0.35, 0.25, 0.05, 0.9), MB_TAMED, 3, 1), tr)
 		_text(Vector2(tr.position.x, tr.position.y + 8.0), tl, S_XS, MB_TAMED, HORIZONTAL_ALIGNMENT_CENTER, tw)
 	_text(Vector2(dx, ty0 + 110.0), str(d["t"]), _fit_size(str(d["t"]), S_LG, maxw), BK_TITLE if not dlocked else BK_MUT)
 	_ornament(Vector2(dx, ty0 + 117.0), maxw)
@@ -6035,15 +6073,15 @@ func _rr_pts(r: Rect2, rad: float) -> PackedVector2Array:
 
 ## Fläche mit senkrechtem Verlauf
 func _grad_rr(r: Rect2, rad: float, top: Color, bot: Color) -> void:
-	var pts := _rr_pts(r, rad)
+	var pts := _rr_pts(r, rad * 0.45)
 	var cols := PackedColorArray()
 	for p in pts:
 		cols.append(top.lerp(bot, clampf((p.y - r.position.y) / maxf(1.0, r.size.y), 0.0, 1.0)))
 	draw_polygon(pts, cols)
 
 
-func _rim_rr(r: Rect2, rad: float, c: Color, w: float = 1.0) -> void:
-	var pts := _rr_pts(r, rad)
+func _rim_rr(r: Rect2, rad: float, c: Color, w: float = 0.4) -> void:
+	var pts := _rr_pts(r, rad * 0.45)
 	pts.append(pts[0])
 	draw_polyline(pts, c, w, true)
 
@@ -6066,15 +6104,15 @@ func _shell(r: Rect2, title: String, sub: String = "", icon: String = "", coins:
 	for k in 6:
 		var g := r.grow(2.0 + k * 2.5)
 		g.position.y += 4.0
-		draw_style_box(_gbox("shl_sh", Color(0, 0, 0, 0.07), Color(0, 0, 0, 0), 16, 0), g)
+		_dsb(_gbox("shl_sh", Color(0, 0, 0, 0.07), Color(0, 0, 0, 0), 16, 0), g)
 	blur_rect(r, 6.0)
 	_grad_rr(r, 12.0, Color(UI_TOP.r, UI_TOP.g, UI_TOP.b, 0.96), Color(UI_BOT.r, UI_BOT.g, UI_BOT.b, 0.97))
 	# warmer Lichtschein oben links
 	for k in 6:
 		draw_circle(r.position + Vector2(70, 10), 90.0 - k * 14.0, Color(1.0, 0.75, 0.4, 0.012))
-	_rim_rr(r, 12.0, Color(0, 0, 0, 0.6), 1.0)
-	_rim_rr(r.grow(-1.0), 11.0, UI_RIM, 1.0)
-	_rim_rr(r.grow(-2.5), 9.5, Color(1, 0.9, 0.7, 0.07), 1.0)
+	_rim_rr(r, 12.0, Color(0, 0, 0, 0.6), 0.4)
+	_rim_rr(r.grow(-1.0), 11.0, UI_RIM, 0.4)
+	_rim_rr(r.grow(-2.5), 9.5, Color(1, 0.9, 0.7, 0.07), 0.4)
 	# Glanz an der Oberkante
 	draw_line(Vector2(r.position.x + 16, r.position.y + 1.5), Vector2(r.end.x - 16, r.position.y + 1.5), Color(1, 0.95, 0.8, 0.35), 1.0)
 	# goldener Staub, der langsam aufsteigt
@@ -6155,7 +6193,7 @@ func _slot2(r: Rect2, sel: bool, hv: bool, rar: Color = Color(0, 0, 0, 0)) -> vo
 	if sel:
 		var pul := 0.5 + 0.5 * sin(_t * 4.0)
 		for k in 3:
-			_rim_rr(r.grow(1.5 + k), 7.0 + k, Color(1.0, 0.78, 0.35, (0.28 - k * 0.08) * (0.6 + 0.4 * pul)), 1.0)
+			_rim_rr(r.grow(1.5 + k), 7.0 + k, Color(1.0, 0.78, 0.35, (0.28 - k * 0.08) * (0.6 + 0.4 * pul)), 0.4)
 		_grad_rr(r, 6.0, Color(0.42, 0.29, 0.1, 0.65), Color(0.2, 0.12, 0.05, 0.7))
 	else:
 		_grad_rr(r, 6.0, Color(0.0, 0.0, 0.02, 0.5) if not hv else Color(0.18, 0.13, 0.22, 0.75), Color(0.08, 0.06, 0.12, 0.45) if not hv else Color(0.12, 0.09, 0.16, 0.7))
@@ -6267,7 +6305,7 @@ func _box2(r: Rect2, kind: String) -> bool:
 			for k in 5:
 				var g := r.grow(2.0 + k * 2.5)
 				g.position.y += 4.0
-				draw_style_box(_gbox("shl_sh", Color(0, 0, 0, 0.07), Color(0, 0, 0, 0), 16, 0), g)
+				_dsb(_gbox("shl_sh", Color(0, 0, 0, 0.07), Color(0, 0, 0, 0), 16, 0), g)
 			blur_rect(r, 6.0)
 			_grad_rr(r, 12.0, Color(UI_TOP.r, UI_TOP.g, UI_TOP.b, 0.96), Color(UI_BOT.r, UI_BOT.g, UI_BOT.b, 0.97))
 			_rim_rr(r, 12.0, Color(0, 0, 0, 0.6))
