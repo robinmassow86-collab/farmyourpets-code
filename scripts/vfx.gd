@@ -124,6 +124,8 @@ func _draw() -> void:
 		g.draw_weapon_glow(self)
 	else:
 		g.draw_farm_vfx(self)
+		if g.area == "wild":
+			g.draw_weapon_glow(self)
 
 
 func _draw_mix() -> void:

@@ -8,7 +8,7 @@ const DISC_PORT := 24566
 const MAX_GUESTS := 3
 ## Diese Teile des Spielstands gehören dem Spieler selbst, nicht dem Hof
 const PERSONAL := ["coins", "wood", "stone", "forage", "seeds", "harvest", "dishes", "tool_lv", "boots", "hair", "look", "wear",
-	"hero", "weapons", "weapon", "wlv", "potions", "gadgets", "hp_max", "stats", "ach", "shrooms", "fish_log", "scrolls", "tame",
+	"hero", "gear", "weapons", "weapon", "wlv", "potions", "gadgets", "hp_max", "stats", "ach", "shrooms", "fish_log", "scrolls", "tame",
 	"music", "music_lv", "tilt", "blood", "admin", "deep_max", "deep_cp", "gruft_best", "gruft_deep", "gruft_cp", "gruft_portal",
 	"gruft_seed", "gruft_cp_pow", "gruft_cp_t", "vault", "meteor_seen", "cnw", "quest_i", "quest_base", "story_i", "story_taken", "story_flags"]
 
@@ -582,6 +582,8 @@ func draw_ghosts(cv: Node2D, m: Node) -> void:
 		cv.draw_circle(Vector2.ZERO, 6.0, Color(0, 0, 0, 0.25))
 		var hd: float = m.PLAYER_HD
 		var src := Rect2(f * m.PLAYER_FRAME.x * hd, 0, m.PLAYER_FRAME.x * hd, m.PLAYER_FRAME.y * hd)
+		if st.size() > 18 and str(st[18]) != "":
+			m.gear.draw_wings(cv, p - Vector2(0, jz), fl, m.anim_t + float(id % 7), anim == "walk" or anim == "run", str(st[18]))
 		cv.draw_set_transform((p - Vector2(0, jz)).round(), 0.0, Vector2((-1.0 if fl else 1.0) * m.PLAYER_SCALE, m.PLAYER_SCALE))
 		cv.draw_texture_rect_region(tex, Rect2(-m.PLAYER_ANCHOR, m.PLAYER_FRAME), src)
 		cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

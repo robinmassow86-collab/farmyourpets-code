@@ -1783,7 +1783,8 @@ func update(delta: float) -> void:
 		var d: float = (l["p"] as Vector2).distance_to(g.player)
 		if float(l["t"]) > 0.35 and d < 44.0:
 			l["p"] = (l["p"] as Vector2).move_toward(g.player, 110.0 * delta)
-		if float(l["t"]) > 0.25 and d < 10.0:
+		# der Beute-Drache schnappt sich, was er erreicht
+		if (float(l["t"]) > 0.25 and d < 10.0) or (float(l["t"]) > 0.3 and g.gear.pet_grabs(l["p"])):
 			_pickup(l)
 			loot.remove_at(n)
 	for n in range(pops.size() - 1, -1, -1):
@@ -2106,7 +2107,7 @@ func _player_hit() -> void:
 	var reach: float = w["reach"]
 	var dmg: float = g.weapon_dmg(g.weapon)
 	var crit_hit := false
-	if w.has("crit") and randf() < float(w["crit"]):
+	if randf() < float(w.get("crit", 0.0)) + g.gear.crit_bonus(g.weapon):
 		dmg *= 2.0
 		crit_hit = true
 		g._float_text("Kritisch!")
@@ -2122,6 +2123,8 @@ func _player_hit() -> void:
 		if d.length() <= rr and (wide or d.length() < 8.0 or d.normalized().dot(fdir) > -0.15):
 			var hdir: Vector2 = d.normalized() if d.length() > 0.1 else fdir
 			_damage_enemy(e, dmg, hdir)
+			if randf() < g.gear.leech_chance(g.weapon):
+				g.heal(1)
 			if not _master:
 				Coop.dun_hit(_master_id, inst_key(), int(e.get("id", -1)), dmg, hdir)
 			else:
@@ -2315,6 +2318,13 @@ func _damage_enemy(e: Dictionary, dmg: float, dir: Vector2, silent: bool = false
 			g.vfx.add("explosion", pos + Vector2(0.0, -10.0), Color(1, 1, 1, 1), 0.45 * float(e["sc"]))
 		_drop(pos, (1.0 if not e["boss"] else 3.0) * (2.0 if e.get("elite", false) else 1.0) * ((2.0 if g.tame.ult("glueck") else 1.0 + 0.5 * g.tame.pw()) if g.tame.has("glueck") else 1.0), e["boss"])
 		g.tame.roll(e, boss_name() if e["boss"] else "")
+		# Aufwertsteine, Edelsteine, Runen, Dracheneier
+		if not KINDS[e["kind"]].has("peaceful"):
+			g.gear.roll_drop(pos, ore_level() + (20 if g.gruft2d else 0), bool(e.get("elite", false)), bool(e["boss"]))
+			if e["boss"] and g.gruft2d:
+				g.gear.roll_wings("kristall", 0.1)
+				if sub >= 30:
+					g.gear.roll_wings("phoenix", 0.05)
 		g._stat_add("kills", 1)
 		g.stats["kill_" + str(e["kind"])] = int(g.stats.get("kill_" + str(e["kind"]), 0)) + 1
 		var xpv := int(float(e.get("max", 6.0)) * 1.5) + depth / 2 + 3
@@ -2501,8 +2511,11 @@ func _break_prop(n: int) -> void:
 func _pickup(l: Dictionary) -> void:
 	var kind: String = l["kind"]
 	if kind == "coin":
-		g.coins += int(l["v"])
-		run_coins += int(l["v"])
+		var cv := int(l["v"])
+		if g.gear.perk("coins") > 0.0 and randf() < g.gear.perk("coins") * 3.0:
+			cv += maxi(1, int(ceilf(float(cv) * 0.34)))
+		g.coins += cv
+		run_coins += cv
 		g._play("select", -10.0, 1.4)
 	elif kind == "gem":
 		g.forage["juwel"] = int(g.forage["juwel"]) + 1
@@ -2541,6 +2554,12 @@ func _pickup(l: Dictionary) -> void:
 		g.stone += 1
 		g._play("select", -10.0, 0.9)
 		pops.append({"p": (l["p"] as Vector2) + Vector2(0, -12), "text": "+1 Stein", "t": 0.0, "col": Color(0.8, 0.85, 0.9)})
+	elif kind == "gear":
+		var gid: String = l["gid"]
+		g.gear.add(gid, 1)
+		g._play("powerup", -10.0, 1.6)
+		g._ring(l["p"], g.gear.col_of(gid), 0.5, 3.0, 36.0)
+		pops.append({"p": (l["p"] as Vector2) + Vector2(0, -12), "text": g.gear.name_of(gid), "t": 0.0, "col": g.gear.col_of(gid)})
 	elif kind == "pilz":
 		g.forage["pilz"] = int(g.forage["pilz"]) + 1
 		g._play("harvest", -8.0, 1.1)
@@ -3629,6 +3648,14 @@ func _draw_loot(l: Dictionary) -> void:
 	elif kind == "stone":
 		g.draw_rect(Rect2(p.x - 4, p.y - 7 + bob, 8, 5), Color("8d96a8"))
 		g.draw_rect(Rect2(p.x - 3, p.y - 8 + bob, 6, 2), Color("b4bccc"))
+	elif kind == "gear":
+		var gtx: Texture2D = g.gear.icon_of(str(l["gid"]))
+		var gc: Color = g.gear.col_of(str(l["gid"]))
+		g.draw_circle(p + Vector2(0, -7 + bob), 7.0 + sin(t * 5.0) * 1.0, Color(gc.r, gc.g, gc.b, 0.18))
+		if gtx != null:
+			g.draw_texture_rect(gtx, Rect2(p + Vector2(-6, -13 + bob), Vector2(12, 12)), false)
+		if int(t * 4.0 + p.x) % 5 == 0:
+			g.draw_rect(Rect2(p + Vector2(4, -14 + bob), Vector2(1, 1)), Color(1, 1, 1, 0.9))
 	elif kind == "pilz":
 		g.draw_texture_rect_region(tex_shroom, Rect2(p.x - 8, p.y - 14 + bob, 16, 16), Rect2(0, 0, 16, 16))
 	else:

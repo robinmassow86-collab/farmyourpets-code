@@ -541,6 +541,8 @@ func _icon_for(icon: String) -> Texture2D:
 		return game.dungeon.wp_tex[int(icon.substr(3))]
 	if icon.begins_with("ui3:"):
 		return _u3(icon.substr(4))
+	if icon.begins_with("gear:"):
+		return game.gear.icon_of(icon.substr(5))
 	if icon.begins_with("horse:"):
 		var at := AtlasTexture.new()
 		at.atlas = game.horse_tex["%s_idle" % icon.substr(6)]
@@ -889,6 +891,10 @@ func _draw() -> void:
 			_draw_bigmap()
 		elif page == "coop":
 			_draw_coop()
+		elif page == "forge":
+			_draw_forge()
+		elif page == "kostuem":
+			_draw_costume()
 		else:
 			_draw_credits()
 		_light = false
@@ -2651,7 +2657,7 @@ func _page(r: Rect2, title: String) -> void:
 
 
 func _tabs(r: Rect2, current: String) -> void:
-	var names := {"inventory": "Inventar", "held": "Held", "guide": "Guide", "look": "Aussehen"}
+	var names := {"inventory": "Inventar", "held": "Held", "guide": "Guide", "look": "Aussehen", "kostuem": "Kostüm"}
 	var x := r.end.x - 24.0
 	for i in range(game.TABS.size() - 1, -1, -1):
 		var id: String = game.TABS[i]
@@ -3039,7 +3045,7 @@ func _draw_hero_body() -> void:
 	var h = game.hero
 	_tabbar("held")
 	var r := Rect2(18, 32, 604, 314)
-	_shell(r, "Held", "Stufe %d · Rüstung %d · Block %d %%" % [h.level, h.armor(), int(h.block_power() * 100.0)], "rpg_swords")
+	_shell(r, "Held", "Stufe %d · Rüstung %d · Block %d %% · Kampfkraft %d" % [h.level, h.armor(), int(h.block_power() * 100.0), game.gear.power()], "rpg_swords")
 	var top := r.position.y + 54.0
 	var ca := Rect2(r.position.x + 12, top, 176, r.end.y - top - 30.0)
 	var cb := Rect2(ca.end.x + 10, top, 206, ca.size.y)
@@ -3098,7 +3104,11 @@ func _draw_hero_body() -> void:
 		var id: String = h.equip[sl]
 		if id != "":
 			draw_texture_rect(_item_tex(id), Rect2(br.position + Vector2(3, 2.5), Vector2(16, 16)), false)
+			var apl: int = game.gear.plus_of("a:" + id)
 			_text(Vector2(br.position.x + 23, br.position.y + 10), str(h.ARMOR[id][1]), S_SM, C_TXT)
+			if apl > 0:
+				_text(Vector2(br.position.x, br.position.y + 10), "+%d" % apl, S_SM, game.gear.plus_col(apl, game.anim_t) if apl >= 5 else UI_GOLD,
+						HORIZONTAL_ALIGNMENT_RIGHT, br.size.x - 6.0)
 			var val := ("Block %d %%" % int(h.ARMOR[id][2])) if sl == "schild" else ("Rüstung +%d" % int(h.ARMOR[id][2]))
 			_text(Vector2(br.position.x + 23, br.position.y + 19), val, S_XS - 1, C_MUT)
 		else:
@@ -3148,6 +3158,11 @@ func _draw_hero_body() -> void:
 		var tc: Color = C_ACC if wid == game.weapon else (C_TXT if w_rar(wid) == 0 else (game.ItemsScript.RAR_COL[w_rar(wid)] as Color))
 		tc.a = al
 		_text(Vector2(wx + 15, ry + 10), str(wd["name"]), S_XS + 1, tc)
+		var wpl := int(game.wlv.get(wid, 0))
+		if wpl > 0:
+			var wpc: Color = game.gear.plus_col(wpl, game.anim_t) if wpl >= 5 else UI_GOLD
+			wpc.a = al
+			_text(Vector2(wx, ry + 10), "+%d" % wpl, S_XS + 1, wpc, HORIZONTAL_ALIGNMENT_RIGHT, 136.0)
 		draw_rect(Rect2(wx + 140, ry + 3, 8, 1), Color(1, 1, 1, 0.25 * al))
 		draw_rect(Rect2(wx + 140, ry + 6, 8, 1), Color(1, 1, 1, 0.25 * al))
 		draw_rect(Rect2(wx + 140, ry + 9, 8, 1), Color(1, 1, 1, 0.25 * al))
@@ -5592,8 +5607,11 @@ func _draw_wild_weapon(t0: Rect2) -> void:
 		var pul := 0.5 + 0.5 * sin(_t * 8.0)
 		draw_rect(r.grow(1.0), Color(1.0, 0.35, 0.25, 0.35 + 0.4 * pul), false, 1.0)
 	_text(Vector2(sr.position.x + 1, sr.position.y + 7), "X", S_XS - 3, Color(1, 0.95, 0.8, 0.7))
+	var wpl := int(game.wlv.get(game.weapon, 0))
+	if wpl > 0:
+		_badge(sr.end + Vector2(2, 2), "+%d" % wpl, game.gear.plus_col(wpl, game.anim_t) if wpl >= 5 else UI_GOLD)
 	if hv or danger:
-		var lab := "%s · Schaden %d%s" % [str(wd["name"]), int(game.weapon_dmg(game.weapon)), "  -  Monster! Angriff: E / Klick" if danger else "  -  X oder Klick: wechseln"]
+		var lab := "%s%s · Schaden %d%s" % [("+%d " % wpl) if wpl > 0 else "", str(wd["name"]), int(game.weapon_dmg(game.weapon)), "  -  Monster! Angriff: E / Klick" if danger else "  -  X oder Klick: wechseln"]
 		var lw := _tw(lab, S_XS + 1) + 16.0
 		_hb_label(Rect2(clampf(r.get_center().x - lw * 0.5, 4.0, VW - lw - 4.0), r.position.y - 30.0, lw, 13.0), lab)
 
@@ -5609,8 +5627,8 @@ const UI_LINE := Color(1, 1, 1, 0.08)
 const UI_GOLD := Color("ffd27a")
 const UI_GOLD2 := Color("e9962f")
 const UI_DIM := Color("8a7ea6")
-const TAB_ICONS := {"inventory": "rpg_cargo_bag", "held": "rpg_swords", "guide": "rpg_feather", "look": "rpg_healing_magic"}
-const TAB_NAMES := {"inventory": "Inventar", "held": "Held", "guide": "Guide", "look": "Aussehen"}
+const TAB_ICONS := {"inventory": "rpg_cargo_bag", "held": "rpg_swords", "guide": "rpg_feather", "look": "rpg_healing_magic", "kostuem": "rpg_lightning"}
+const TAB_NAMES := {"inventory": "Inventar", "held": "Held", "guide": "Guide", "look": "Aussehen", "kostuem": "Kostüm"}
 
 var _rr_cache := {}
 var _tab_px := -1.0
@@ -6103,3 +6121,432 @@ func _draw_coop_hud() -> void:
 		var lr := Rect2(lp.x, lp.y - 6.0, lw, 11.0)
 		_grad_rr(lr, 5.0, Color(0.08, 0.05, 0.13, 0.8), Color(0.05, 0.03, 0.08, 0.8))
 		_text(Vector2(lr.position.x, lr.position.y + 8.5), lb, S_XS, UI_GOLD, HORIZONTAL_ALIGNMENT_CENTER, lw)
+
+
+# =====================================================================
+# Schmiede (Bruno): Aufwerten bis +20, Sockel, Edelsteine verschmelzen, Laden
+# =====================================================================
+var forge_tab := 0
+var forge_sel := 0
+var forge_schutz := false
+var forge_glueck := false
+var forge_anim := -1.0        # >= 0: Aufwertung läuft (Aufladen 1.1 s, dann Ergebnis)
+var forge_res: Dictionary = {}
+var forge_key := ""
+const FORGE_TABS := ["Aufwerten", "Sockel", "Edelsteine", "Laden"]
+
+
+## Alles, was man aufwerten kann: Waffen (Leiste + Ständer), dann Rüstung im Besitz
+func forge_keys() -> Array:
+	var out: Array = []
+	for w in game.weapons:
+		out.append("w:" + str(w))
+	for w in game.hero.stored:
+		out.append("w:" + str(w))
+	for aid in game.hero.ARMOR_ORDER:
+		if game.hero.owned.has(aid):
+			out.append("a:" + str(aid))
+	return out
+
+
+func forge_icon(key: String) -> Texture2D:
+	if key.begins_with("w:"):
+		return game.dungeon.wp_tex[int(game.WEAPONS[key.substr(2)]["icon"])]
+	return _item_tex(key.substr(2))
+
+
+func forge_name(key: String) -> String:
+	return str(game.WEAPONS[key.substr(2)]["name"]) if key.begins_with("w:") else str(game.hero.ARMOR[key.substr(2)][1])
+
+
+## Gegenstand mit Leuchten nach Plus (für Raster und große Anzeige)
+func _forge_item(r: Rect2, key: String, big: bool) -> void:
+	var l: int = game.gear.plus_of(key)
+	var k: float = game.gear.plus_k(l)
+	var col: Color = game.gear.plus_col(l, game.anim_t)
+	if k > 0.0:
+		var pul := 0.7 + 0.3 * sin(game.anim_t * (3.0 + k * 4.0))
+		var c := r.get_center()
+		draw_circle(c, r.size.x * (0.45 + 0.25 * k), Color(col.r, col.g, col.b, (0.10 + 0.22 * k) * pul))
+		if l >= 15:
+			for i in 4:
+				var an: float = game.anim_t * 2.0 + TAU * float(i) / 4.0
+				draw_circle(c + Vector2(cos(an), sin(an)) * r.size.x * 0.48, 1.2 if not big else 2.0, Color(col.r, col.g, col.b, 0.9))
+	var pad := r.size.x * 0.14
+	draw_texture_rect(forge_icon(key), Rect2(r.position + Vector2(pad, pad), r.size - Vector2(pad, pad) * 2.0), false)
+	if l > 0:
+		var lc: Color = col if l >= 5 else C_TXT
+		if big:
+			_text(Vector2(r.position.x, r.end.y + 10), "+%d" % l, S_LG, lc, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		else:
+			_badge(r.end + Vector2(1, 1), "+%d" % l, lc)
+
+
+func _draw_forge() -> void:
+	var r := Rect2(18, 32, 604, 314)
+	var gr = game.gear
+	_shell(r, "Bruno - Schmiede", "Aufwerten bis +20 · Sockel · Edelsteine", "rpg_hammer")
+	# Reiter
+	var tx := r.position.x + 232.0
+	for i in FORGE_TABS.size():
+		var w := _tw(FORGE_TABS[i], S_SM) + 18.0
+		var tr := Rect2(tx, r.position.y + 12.0, w, 16.0)
+		_hit(tr, "ftab", i)
+		if i == forge_tab:
+			_grad_rr(tr, 8.0, UI_GOLD, UI_GOLD2)
+		elif _is_hover("ftab", i):
+			_grad_rr(tr, 8.0, Color(1, 1, 1, 0.12), Color(1, 1, 1, 0.05))
+		_text(Vector2(tr.position.x, tr.position.y + 11.5), FORGE_TABS[i], S_SM, Color("3a2208") if i == forge_tab else C_TXT, HORIZONTAL_ALIGNMENT_CENTER, w)
+		tx += w + 4.0
+	var top := r.position.y + 54.0
+	var keys := forge_keys()
+	forge_sel = clampi(forge_sel, 0, maxi(0, keys.size() - 1))
+	if forge_tab == 2:
+		_forge_gems(Rect2(r.position.x + 12, top, r.size.x - 24, r.end.y - top - 30.0))
+		_footer(r, "Esc schließen")
+		return
+	# Links: Raster mit allem, was man aufwerten kann
+	var ca := Rect2(r.position.x + 12, top, 222, r.end.y - top - 30.0)
+	_card(ca, "Waffen und Rüstung")
+	for i in keys.size():
+		var cr := Rect2(ca.position.x + 8.0 + float(i % 6) * 35.0, ca.position.y + 22.0 + float(i / 6) * 35.0, 31, 31)
+		if cr.end.y > ca.end.y - 4.0:
+			break
+		_hit(cr, "fk", i)
+		_slot2(cr, i == forge_sel, _is_hover("fk", i))
+		_forge_item(cr, keys[i], false)
+	if keys.is_empty():
+		return
+	var key: String = keys[forge_sel]
+	var cb := Rect2(ca.end.x + 10, top, r.end.x - ca.end.x - 22.0, ca.size.y)
+	_card(cb)
+	if forge_tab == 0:
+		_forge_enhance(cb, key)
+	else:
+		_forge_sockets(cb, key)
+	_footer(r, "Esc schließen")
+
+
+func _forge_enhance(cb: Rect2, key: String) -> void:
+	var gr = game.gear
+	var l: int = gr.plus_of(key)
+	if forge_anim >= 0.0 and forge_key != "":
+		key = forge_key
+		l = gr.plus_of(key)
+	var ir := Rect2(cb.position.x + 16, cb.position.y + 14, 52, 52)
+	_slot2(ir, true, false)
+	_forge_item(ir, key, false)
+	var nm := forge_name(key)
+	var col: Color = gr.plus_col(l, game.anim_t) if l >= 5 else UI_GOLD
+	_text(Vector2(ir.end.x + 12, ir.position.y + 16), ("+%d  " % l if l > 0 else "") + nm, S_LG, col, HORIZONTAL_ALIGNMENT_LEFT, cb.size.x - 100.0)
+	var line := ""
+	if key.begins_with("w:"):
+		var wid := key.substr(2)
+		var base: float = game.weapon_dmg(wid) / gr.plus_mult(l)
+		line = "Schaden %d" % int(game.weapon_dmg(wid))
+		if l < gr.MAX_PLUS:
+			line += "  →  %d" % int(base * gr.plus_mult(l + 1))
+	else:
+		var aid := key.substr(2)
+		if str(game.hero.ARMOR[aid][0]) == "schild":
+			line = "Block +%d %%" % l + ("  →  +%d %%" % (l + 1) if l < gr.MAX_PLUS else "")
+		else:
+			line = "Rüstung +%d" % (l / 2) + ("  →  +%d" % ((l + 1) / 2) if l < gr.MAX_PLUS else "")
+	_text(Vector2(ir.end.x + 12, ir.position.y + 32), line, S_SM, C_TXT)
+	# 20 Rauten: wie weit ist es schon?
+	for i in gr.MAX_PLUS:
+		var dp := Vector2(ir.end.x + 16 + float(i) * 11.0, ir.position.y + 46)
+		var dc: Color = gr.plus_col(i + 1, game.anim_t) if i + 1 >= 5 else Color(0.85, 0.85, 0.95)
+		var on = i < l
+		var sz := 3.5 if on else 2.5
+		draw_colored_polygon(PackedVector2Array([dp + Vector2(0, -sz), dp + Vector2(sz, 0), dp + Vector2(0, sz), dp + Vector2(-sz, 0)]),
+				dc if on else Color(1, 1, 1, 0.12))
+	var y := ir.end.y + 20.0
+	if l >= gr.MAX_PLUS:
+		_text(Vector2(cb.position.x, y + 30), "Höchste Stufe erreicht - eine Legende!", S_MD, UI_GOLD, HORIZONTAL_ALIGNMENT_CENTER, cb.size.x)
+	else:
+		var st: String = gr.stone_for(l)
+		var hs: int = gr.have(st)
+		var sr := Rect2(cb.position.x + 16, y, cb.size.x - 32, 26)
+		_grad_rr(sr, 6.0, Color(1, 1, 1, 0.05), Color(1, 1, 1, 0.02))
+		draw_texture_rect(gr.icon_of(st), Rect2(sr.position + Vector2(5, 3), Vector2(20, 20)), false)
+		_text(Vector2(sr.position.x + 30, sr.position.y + 11), gr.name_of(st), S_SM, gr.col_of(st))
+		_text(Vector2(sr.position.x + 30, sr.position.y + 21), "du hast %d  ·  1 nötig" % hs, S_XS, C_GOOD if hs > 0 else C_BAD)
+		_text(Vector2(sr.position.x, sr.position.y + 17), "%d Münzen" % gr.cost_for(l), S_SM, UI_GOLD if game.coins >= gr.cost_for(l) else C_BAD,
+				HORIZONTAL_ALIGNMENT_RIGHT, sr.size.x - 8.0)
+		y += 34.0
+		# Chance
+		var ch: int = gr.chance(l, forge_glueck and gr.have("glueck") > 0)
+		_text(Vector2(cb.position.x + 16, y + 12), "Chance", S_SM, C_MUT)
+		var chc := Color(1.0, 0.85, 0.4) if ch >= 50 else (Color(1.0, 0.6, 0.3) if ch >= 15 else Color(1.0, 0.4, 0.35))
+		_text(Vector2(cb.position.x + 70, y + 14), "%d %%" % ch, S_LG + 4, chc)
+		_meter(Rect2(cb.position.x + 140, y + 6, cb.size.x - 160, 6), float(ch) / 100.0, chc)
+		y += 24.0
+		# Zusätze
+		var opts := [["schutz", "Schutzrune: bei Fehlschlag nichts verlieren"], ["glueck", "Glücksstein: +10 % Chance"]]
+		for i in 2:
+			var oid: String = opts[i][0]
+			var on: bool = forge_schutz if i == 0 else forge_glueck
+			var hv: int = gr.have(oid)
+			var orr := Rect2(cb.position.x + 16, y, cb.size.x - 32, 16)
+			_hit(orr, "fopt", i)
+			var bx := Rect2(orr.position + Vector2(2, 3), Vector2(10, 10))
+			_grad_rr(bx, 3.0, Color(0.1, 0.07, 0.15), Color(0.05, 0.03, 0.08))
+			_rim_rr(bx, 3.0, Color(1.0, 0.8, 0.45, 0.6))
+			if on and hv > 0:
+				draw_line(bx.position + Vector2(2, 5), bx.position + Vector2(4.5, 8), UI_GOLD, 1.5)
+				draw_line(bx.position + Vector2(4.5, 8), bx.position + Vector2(8.5, 2), UI_GOLD, 1.5)
+			draw_texture_rect(gr.icon_of(oid), Rect2(orr.position + Vector2(16, 1), Vector2(14, 14)), false, Color(1, 1, 1, 1.0 if hv > 0 else 0.4))
+			_text(Vector2(orr.position.x + 34, orr.position.y + 11), "%s  (%d)" % [opts[i][1], hv], S_XS + 1, C_TXT if hv > 0 else C_MUT)
+			y += 17.0
+		y += 2.0
+		var warn := "Bis +4 geht nichts verloren außer dem Stein." if not gr.drops_on_fail(l) else "Achtung: Schlägt es fehl, fällt es auf +%d zurück." % (l - 1)
+		if forge_schutz and gr.have("schutz") > 0 and gr.drops_on_fail(l):
+			warn = "Die Schutzrune bewahrt dich vor dem Zurückfallen."
+		_text(Vector2(cb.position.x + 16, y + 8), warn, S_XS + 1, C_MUT if not gr.drops_on_fail(l) else Color(1.0, 0.7, 0.5))
+		var br := Rect2(cb.position.x + 16, cb.end.y - 30, cb.size.x - 32, 22)
+		var can: bool = hs > 0 and game.coins >= gr.cost_for(l) and forge_anim < 0.0
+		_btn2(br, "Aufwerten!  (E)", true, "fgo", 0, can)
+	# Aufladen und Ergebnis
+	if forge_anim >= 0.0:
+		_forge_anim_draw(ir, cb)
+
+
+func forge_start() -> void:
+	var keys := forge_keys()
+	if forge_anim >= 0.0 or keys.is_empty():
+		return
+	var key: String = keys[forge_sel]
+	var gr = game.gear
+	var l: int = gr.plus_of(key)
+	if l >= gr.MAX_PLUS or gr.have(gr.stone_for(l)) <= 0 or game.coins < gr.cost_for(l):
+		game._say("Dafür fehlt dir noch etwas (Stein oder Münzen)")
+		game._play("nope", -6.0)
+		return
+	forge_key = key
+	forge_anim = 0.0
+	forge_res = {}
+	game._play("magic", -6.0, 0.8)
+
+
+func _forge_anim_draw(ir: Rect2, cb: Rect2) -> void:
+	forge_anim += _dt
+	var c := ir.get_center()
+	if forge_anim < 1.1:
+		# Stein fliegt in den Gegenstand, Funken wirbeln
+		var u := forge_anim / 1.1
+		var st: String = game.gear.stone_for(game.gear.plus_of(forge_key))
+		var sp := Vector2(cb.position.x + 40, cb.position.y + 120).lerp(c, ease(u, 0.4))
+		draw_texture_rect(game.gear.icon_of(st), Rect2(sp - Vector2(8, 8), Vector2(16, 16)), false, Color(1, 1, 1, 1.0 - u * 0.6))
+		for i in 10:
+			var an := u * TAU * 3.0 + TAU * float(i) / 10.0
+			var rr := 34.0 * (1.0 - u) + 6.0
+			draw_circle(c + Vector2(cos(an), sin(an)) * rr, 1.5, Color(1.0, 0.85, 0.5, 0.8))
+		draw_circle(c, 10.0 + u * 20.0, Color(1.0, 0.9, 0.6, 0.12 * u))
+		return
+	if forge_res.is_empty():
+		forge_res = game.gear.enhance(forge_key, forge_schutz, forge_glueck)
+		if bool(forge_res["ok"]):
+			game._play("powerup", -2.0, 1.0 + float(forge_res["to"]) * 0.02)
+			if int(forge_res["to"]) >= 10:
+				game.play_jingle("victory")
+		else:
+			game._play("stone", 0.0, 0.6)
+			game._play("nope", -4.0)
+		game._save_game()
+	var v := forge_anim - 1.1
+	var ok: bool = forge_res.get("ok", false)
+	var col := Color(1.0, 0.85, 0.4) if ok else Color(0.6, 0.6, 0.7)
+	if ok:
+		for i in 12:
+			var an := TAU * float(i) / 12.0 + v
+			draw_line(c, c + Vector2.from_angle(an) * (20.0 + v * 60.0), Color(1.0, 0.9, 0.6, maxf(0.0, 0.7 - v * 0.4)), 2.0)
+		draw_circle(c, 8.0 + v * 50.0, Color(1.0, 0.95, 0.7, maxf(0.0, 0.35 - v * 0.2)))
+	else:
+		for i in 8:
+			var an := TAU * float(i) / 8.0
+			draw_circle(c + Vector2.from_angle(an) * v * 30.0, 5.0 - v * 2.0, Color(0.4, 0.4, 0.45, maxf(0.0, 0.6 - v * 0.3)))
+	var head := ("ERFOLG!  +%d" % int(forge_res.get("to", 0))) if ok else "Fehlgeschlagen"
+	var box := Rect2(cb.position.x + 20, cb.position.y + cb.size.y * 0.42, cb.size.x - 40, 46)
+	var al := clampf(minf(v * 4.0, (2.6 - v) * 2.0), 0.0, 1.0)
+	_grad_rr(box, 10.0, Color(0.16, 0.1, 0.22, 0.95 * al), Color(0.08, 0.05, 0.12, 0.95 * al))
+	_rim_rr(box, 10.0, Color(col.r, col.g, col.b, 0.8 * al))
+	_text(Vector2(box.position.x, box.position.y + 20), head, S_LG + 4, Color(col.r, col.g, col.b, al), HORIZONTAL_ALIGNMENT_CENTER, box.size.x)
+	_text(Vector2(box.position.x, box.position.y + 36), str(forge_res.get("why", "")), S_SM, Color(C_TXT.r, C_TXT.g, C_TXT.b, al), HORIZONTAL_ALIGNMENT_CENTER, box.size.x)
+	if v > 2.6:
+		forge_anim = -1.0
+		forge_key = ""
+
+
+func _forge_sockets(cb: Rect2, key: String) -> void:
+	var gr = game.gear
+	var ir := Rect2(cb.position.x + 16, cb.position.y + 14, 40, 40)
+	_slot2(ir, true, false)
+	_forge_item(ir, key, false)
+	_text(Vector2(ir.end.x + 10, ir.position.y + 16), forge_name(key), S_MD, UI_GOLD)
+	_text(Vector2(ir.end.x + 10, ir.position.y + 30), ("Waffe: Rubin, Topas, Smaragd" if key.begins_with("w:") else "Rüstung: Saphir, Seelenkristall"), S_XS + 1, C_MUT)
+	var sl: Array = gr.socket_list(key)
+	var y := ir.end.y + 14.0
+	_cap(Vector2(cb.position.x + 16, y), "Sockel  (klicken = herausnehmen, 50 Münzen)")
+	y += 8.0
+	for i in sl.size():
+		var sr := Rect2(cb.position.x + 16 + float(i) * 118.0, y, 112, 40)
+		var gid: String = str(sl[i])
+		_hit(sr, "fsock", i)
+		_grad_rr(sr, 8.0, Color(1, 1, 1, 0.08 if _is_hover("fsock", i) else 0.04), Color(1, 1, 1, 0.01))
+		var cc := sr.position + Vector2(20, 20)
+		draw_circle(cc, 15.0, Color(0.03, 0.02, 0.06, 0.9))
+		draw_arc(cc, 15.0, 0.0, TAU, 24, Color(1.0, 0.8, 0.45, 0.6), 1.5, true)
+		if gid != "":
+			var gcol: Color = gr.col_of(gid)
+			draw_circle(cc, 13.0, Color(gcol.r, gcol.g, gcol.b, 0.18 + 0.08 * sin(game.anim_t * 3.0)))
+			draw_texture_rect(gr.icon_of(gid), Rect2(cc - Vector2(10, 10), Vector2(20, 20)), false)
+			var gp: PackedStringArray = gid.split(":")
+			var gd: Array = gr.GEMS[gp[0]]
+			_text(Vector2(sr.position.x + 40, sr.position.y + 16), gr.name_of(gid), S_XS + 1, gcol)
+			_text(Vector2(sr.position.x + 40, sr.position.y + 28), str(gd[2]) % int(gd[1][int(gp[1]) - 1]), S_XS, C_TXT, HORIZONTAL_ALIGNMENT_LEFT, 70.0)
+		else:
+			_text(Vector2(sr.position.x + 40, sr.position.y + 23), "leer", S_SM, C_MUT)
+	y += 54.0
+	_cap(Vector2(cb.position.x + 16, y), "Deine Edelsteine  (klicken = einsetzen)")
+	y += 8.0
+	var want := "w" if key.begins_with("w:") else "a"
+	var n := 0
+	for gt in gr.GEM_ORDER:
+		if str(gr.GEMS[gt][4]) != want:
+			continue
+		for tier in [1, 2, 3]:
+			var gid2 := "%s:%d" % [gt, tier]
+			var cnt: int = gr.have(gid2)
+			var gr2 := Rect2(cb.position.x + 14 + float(n % 9) * 35.0 + float(n / 3 % 3) * 3.0, y + float(n / 9) * 35.0, 31, 31)
+			_hit(gr2, "fgem", n)
+			_slot2(gr2, false, _is_hover("fgem", n) and cnt > 0)
+			draw_texture_rect(gr.icon_of(gid2), Rect2(gr2.position + Vector2(5, 5), Vector2(21, 21)), false, Color(1, 1, 1, 1.0 if cnt > 0 else 0.25))
+			_text(Vector2(gr2.position.x + 3, gr2.position.y + 10), gr.ROMAN[tier], S_XS, gr.col_of(gid2))
+			if cnt > 0:
+				_badge(gr2.end + Vector2(1, 1), str(cnt), C_GOOD)
+			n += 1
+	var hov := ""
+	for i2 in n:
+		if _is_hover("fgem", i2):
+			hov = forge_gem_list(key)[i2]
+	if hov != "":
+		var hp: PackedStringArray = hov.split(":")
+		var hd: Array = gr.GEMS[hp[0]]
+		_text(Vector2(cb.position.x + 16, cb.end.y - 10), "%s: %s" % [gr.name_of(hov), str(hd[2]) % int(hd[1][int(hp[1]) - 1])], S_SM, gr.col_of(hov))
+
+
+## Reihenfolge der Edelstein-Felder auf der Sockel-Seite
+func forge_gem_list(key: String) -> Array:
+	var out: Array = []
+	var want := "w" if key.begins_with("w:") else "a"
+	for gt in game.gear.GEM_ORDER:
+		if str(game.gear.GEMS[gt][4]) == want:
+			for tier in [1, 2, 3]:
+				out.append("%s:%d" % [gt, tier])
+	return out
+
+
+func _forge_gems(r: Rect2) -> void:
+	var gr = game.gear
+	_card(r, "Steine und Edelsteine  ·  3 gleiche verschmelzen zu 1 besseren")
+	var y := r.position.y + 26.0
+	var x := r.position.x + 14.0
+	# Aufwertsteine und Besonderes
+	for i in gr.ITEM_ORDER.size():
+		var id: String = gr.ITEM_ORDER[i]
+		var cr := Rect2(x + float(i) * 94.0, y, 88, 34)
+		_grad_rr(cr, 6.0, Color(1, 1, 1, 0.05), Color(1, 1, 1, 0.02))
+		draw_texture_rect(gr.icon_of(id), Rect2(cr.position + Vector2(4, 5), Vector2(24, 24)), false)
+		_text(Vector2(cr.position.x + 32, cr.position.y + 14), gr.name_of(id), S_XS - 1, gr.col_of(id), HORIZONTAL_ALIGNMENT_LEFT, 56.0)
+		_text(Vector2(cr.position.x + 32, cr.position.y + 27), "x %d" % gr.have(id), S_SM, C_TXT)
+	if gr.have("ei") > 0:
+		_btn2(Rect2(x + 5.0 * 94.0, y + 38, 88, 16), "Ausbrüten", true, "fhatch", 0)
+	y += 58.0
+	# Edelsteine: 5 Arten x 3 Stufen
+	for gi in gr.GEM_ORDER.size():
+		var gt: String = gr.GEM_ORDER[gi]
+		var gd: Array = gr.GEMS[gt]
+		var ry := y + float(gi) * 28.0
+		_text(Vector2(x, ry + 17), str(gd[0]), S_SM, gd[3])
+		_text(Vector2(x, ry + 27), (str(gd[2]) % int(gd[1][0])) + (" (Waffe)" if str(gd[4]) == "w" else " (Rüstung)"), S_XS - 1, C_MUT)
+		for tier in [1, 2, 3]:
+			var gid := "%s:%d" % [gt, tier]
+			var cx := x + 130.0 + float(tier - 1) * 140.0
+			var sr := Rect2(cx, ry + 2, 28, 28)
+			_slot2(sr, false, false)
+			draw_texture_rect(gr.icon_of(gid), Rect2(sr.position + Vector2(4, 4), Vector2(20, 20)), false, Color(1, 1, 1, 1.0 if gr.have(gid) > 0 else 0.3))
+			_text(Vector2(sr.position.x + 2, sr.position.y + 9), gr.ROMAN[tier], S_XS, gd[3])
+			_text(Vector2(sr.end.x + 4, ry + 18), "x %d" % gr.have(gid), S_SM, C_TXT)
+			if tier < 3:
+				_btn2(Rect2(sr.end.x + 34, ry + 7, 66, 16), "3 → 1", false, "fcomb", gi * 3 + tier, gr.have(gid) >= 3)
+
+
+# =====================================================================
+# Kostüm: Flügel und Beute-Drachen
+# =====================================================================
+func _draw_costume() -> void:
+	var gr = game.gear
+	_tabbar("kostuem")
+	var r := Rect2(18, 32, 604, 314)
+	_shell(r, "Kostüm", "Flügel und Beute-Drachen · Kampfkraft %d" % gr.power(), "rpg_lightning")
+	var top := r.position.y + 54.0
+	var ca := Rect2(r.position.x + 12, top, 150, r.end.y - top - 30.0)
+	var cb := Rect2(ca.end.x + 10, top, 220, ca.size.y)
+	var cc := Rect2(cb.end.x + 10, top, r.end.x - cb.end.x - 22.0, ca.size.y)
+	_card(ca, "Vorschau")
+	_card(cb, "Flügel")
+	_card(cc, "Beute-Drachen")
+	# Vorschau: Figur mit Flügeln und Drachen
+	var fp := Vector2(ca.get_center().x, ca.position.y + 150.0)
+	draw_set_transform(fp, 0.0, Vector2(1.0, 0.35))
+	draw_circle(Vector2.ZERO, 26.0, Color(0, 0, 0, 0.3))
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	gr.draw_wings(self, fp, false, game.anim_t, false, gr.wing, 3.0)
+	var tex: Texture2D = game.player_tex["idle"]
+	var f := int(game.anim_t * 6.0) % int(game.ANIM_FRAMES["idle"])
+	var hd: float = game.PLAYER_HD
+	draw_set_transform(fp, 0.0, Vector2(3.0, 3.0) * game.PLAYER_SCALE)
+	draw_texture_rect_region(tex, Rect2(-game.PLAYER_ANCHOR, game.PLAYER_FRAME), Rect2(f * game.PLAYER_FRAME.x * hd, 0, game.PLAYER_FRAME.x * hd, game.PLAYER_FRAME.y * hd))
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	if gr.pet != "":
+		var pt: Texture2D = gr.tex("drache_" + gr.pet)
+		if pt != null:
+			var pf := int(game.anim_t * 8.0) % 4
+			draw_texture_rect_region(pt, Rect2(fp + Vector2(30, -96 + sin(game.anim_t * 2.0) * 4.0), Vector2(32, 32)), Rect2(pf * 16, 0, 16, 16))
+	_text(Vector2(ca.position.x, ca.end.y - 22), gr.WINGS[gr.wing][0] if gr.wing != "" else "keine Flügel", S_SM, UI_GOLD, HORIZONTAL_ALIGNMENT_CENTER, ca.size.x)
+	_text(Vector2(ca.position.x, ca.end.y - 10), gr.PETS[gr.pet][0] if gr.pet != "" else "kein Drache", S_XS + 1, C_TXT, HORIZONTAL_ALIGNMENT_CENTER, ca.size.x)
+	# Flügel
+	var info := ""
+	for i in gr.WING_ORDER.size():
+		var wid: String = gr.WING_ORDER[i]
+		var own: bool = gr.wings_owned.has(wid)
+		var wr := Rect2(cb.position.x + 8.0 + float(i % 4) * 52.0, cb.position.y + 22.0 + float(i / 4) * 66.0, 48, 62)
+		_hit(wr, "cwing", i)
+		var hv := _is_hover("cwing", i)
+		_slot2(wr, gr.wing == wid, hv)
+		gr.draw_wings(self, wr.position + Vector2(24, 50), false, game.anim_t + float(i), false, wid, 1.0, 1.0 if own else 0.18)
+		if not own:
+			_text(Vector2(wr.position.x, wr.position.y + 36), "?", S_LG, C_MUT, HORIZONTAL_ALIGNMENT_CENTER, wr.size.x)
+		_text(Vector2(wr.position.x, wr.end.y - 4), str(gr.WING_SHORT[wid]), S_XS - 1, C_TXT if own else C_MUT, HORIZONTAL_ALIGNMENT_CENTER, wr.size.x)
+		if hv:
+			info = "%s: +%d %% Tempo. %s" % [gr.WINGS[wid][0], int(gr.WINGS[wid][5]), "Klicken = anziehen / ausziehen" if own else "Woher: " + str(gr.WINGS[wid][6])]
+	# Drachen
+	for i in gr.PET_ORDER.size():
+		var pid: String = gr.PET_ORDER[i]
+		var own2: bool = gr.pets_owned.has(pid)
+		var pr := Rect2(cc.position.x + 8.0 + float(i % 4) * 47.0, cc.position.y + 22.0 + float(i / 4) * 66.0, 43, 62)
+		_hit(pr, "cpet", i)
+		var hv2 := _is_hover("cpet", i)
+		var rc: Color = game.ItemsScript.RAR_COL[int(gr.PETS[pid][4])]
+		_slot2(pr, gr.pet == pid, hv2, rc if int(gr.PETS[pid][4]) > 0 else Color(0, 0, 0, 0))
+		var pt2: Texture2D = gr.tex("drache_" + pid)
+		if pt2 != null:
+			var pf2 := int(game.anim_t * 8.0 + float(i)) % 4 if own2 else 0
+			draw_texture_rect_region(pt2, Rect2(pr.position + Vector2(5.5, 8), Vector2(32, 32)), Rect2(pf2 * 16, 0, 16, 16), Color(1, 1, 1) if own2 else Color(0.1, 0.08, 0.15, 0.8))
+		_text(Vector2(pr.position.x, pr.end.y - 4), str(gr.PET_SHORT[pid]), S_XS - 1, C_TXT if own2 else C_MUT, HORIZONTAL_ALIGNMENT_CENTER, pr.size.x)
+		if hv2:
+			info = "%s: %s. %s" % [gr.PETS[pid][0], gr.PETS[pid][3], "Klicken = mitnehmen / nach Hause schicken" if own2 else "Schlüpft aus einem Drachenei (Bosse, Bruno)"]
+	if info == "":
+		info = "Beute-Drachen sammeln in Höhlen die Beute für dich ein und geben einen Bonus."
+	_text(Vector2(r.position.x + 12, r.end.y - 14), info, S_SM, C_TXT, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 24.0)

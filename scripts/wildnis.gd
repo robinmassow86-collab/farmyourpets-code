@@ -1734,6 +1734,12 @@ func attack(m: Dictionary) -> void:
 	g.act_t = 0.0
 	g._play("chop", -4.0, 1.5)
 	var dmg: float = g.weapon_dmg(g.weapon)
+	# Krit (Waffe + Topas) und Lebensraub (Smaragd)
+	if randf() < float(g.WEAPONS[g.weapon].get("crit", 0.0)) + g.gear.crit_bonus(g.weapon):
+		dmg *= 2.0
+		g._float_text("Kritisch!")
+	if randf() < g.gear.leech_chance(g.weapon):
+		g.heal(1)
 	if m.has("owner"):
 		# Monster eines Mitspielers: Treffer an ihn melden, hier nur die Wirkung zeigen
 		g.get_tree().create_timer(0.12).timeout.connect(func() -> void:
@@ -1876,7 +1882,17 @@ func _kill(m: Dictionary) -> void:
 		g.coins += cbonus
 		g._ring(p, Color(1.0, 0.8, 0.35), 0.6, 4.0, 50.0)
 		g._play("powerup", -8.0, 1.2)
+	if g.gear.perk("coins") > 0.0:
+		var cb := int(ceilf(float(coins) * g.gear.perk("coins")))
+		g.coins += cb
+		coins += cb
 	pops.append({"p": p + Vector2(0, -34), "text": "+%d" % coins, "t": 0.0, "col": Color(1.0, 0.82, 0.35)})
+	# Aufwertsteine und Edelsteine
+	var gf: Array = g.gear.roll_drop(p, int(dz * 12.0) + (10 if m.has("camp") else 0), bool(m["elite"]), bool(m["boss"]))
+	for gi in gf.size():
+		pops.append({"p": p + Vector2(0, -54 - gi * 10), "text": g.gear.name_of(gf[gi]), "t": 0.0, "col": g.gear.col_of(gf[gi])})
+	if bool(m["boss"]):
+		g.gear.roll_wings("schatten" if is_night() else "drache", 0.2)
 	if randf() < 0.08 * dz or bool(m["boss"]):
 		var oid: String = g.ItemsScript.ore_of_tier(clampi(int(dz), 1, 4), randi())
 		g.add_ore(oid, 1 + (2 if bool(m["boss"]) else 0))

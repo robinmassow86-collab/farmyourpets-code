@@ -87,3 +87,8 @@ Cozy Farm UI Sounds Lite (Menü-, Klick-, Ernte-, Auftragsklänge; CC0, u. a. Ke
 - Nähtisch, Käserei, Komposter, Dünger: **Farm Craft DEMO** (World of Solaria, Jamie Brownhill). Käse-Bild: **Valley Friends Cheesery**. Stoffballen: **16x16 RPG Asset Pack Free** (ssugmi). Wolle: **Sunnyside World**.
 - Torten und Desserts: **Cakes** und **Desserts** Sprite-Packs (itch.io, frei nutzbar).
 - Blumen (Rose, Feuerlilie, Margerite, Hortensie, Hyazinthe, Orchidee, Tulpe): **Tiny Garden Free Pack** (`tools/make_flowers.py`).
+
+## Aufwerten, Sockel, Flügel, Beute-Drachen (v1.7.10)
+- Aufwertsteine, Schutzrune, Glücksstein und Sockel-Edelsteine: **48 Free Minerals Pixel Art Icons Pack** (craftpix.net).
+- Beute-Drachen (8 Drachen mit Flügelschlag, 16x16): **Basic Asset Pack** - Basic Dragon Animations.
+- Flügel, Leuchten der aufgewerteten Waffen und Drachenei: selbst gezeichnet (Code bzw. aus dem Ei-Symbol umgefärbt).

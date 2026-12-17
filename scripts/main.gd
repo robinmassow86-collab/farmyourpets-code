@@ -38,6 +38,7 @@ const TownScript := preload("res://scripts/town.gd")
 const WerkScript := preload("res://scripts/werkhof.gd")
 const PetCareScript := preload("res://scripts/petcare.gd")
 const HeroScript := preload("res://scripts/hero.gd")
+const GearScript := preload("res://scripts/gear.gd")
 const ItemsScript := preload("res://scripts/items.gd")
 const VaultScript := preload("res://scripts/vault.gd")
 const GRUFT_POS := Vector2(92 * 16 + 8, 36 * 16)
@@ -618,6 +619,7 @@ var town
 var werk
 var pc
 var hero
+var gear                 # Aufwerten, Sockel, Flügel, Beute-Drachen (gear.gd)
 var vlt                        # Lagertruhe im Haus
 var gadgets := {}              # Arbeitsgeräte: id -> Stufe
 var shrooms := {}              # Pilz-Sammelalbum: id -> gefundene Anzahl
@@ -700,7 +702,7 @@ var whirl_pos := Vector2.ZERO
 var portal_fx: Node2D
 ## Waffen-Aufwertung beim Schmied: +0 bis +15, jede Stufe +40 % Schaden
 var wlv: Dictionary = {}
-const WLV_MAX := 15
+const WLV_MAX := 20
 ## Tränke (Wenrexa Potions): Heilung, Energie, Schutz
 var potions := {"heil": 0, "energie": 0, "schutz": 0}
 var shield_t := 0.0
@@ -851,6 +853,8 @@ func _ready() -> void:
 	pc.setup(self)
 	hero = HeroScript.new()
 	hero.setup(self)
+	gear = GearScript.new()
+	gear.setup(self)
 	interior = InteriorScript.new()
 	interior.setup(self)
 	stall = preload("res://scripts/stall.gd").new()
@@ -1003,6 +1007,14 @@ func _ready() -> void:
 	_clear_area(Rect2i(DOCK_RECT.position.x - 1, DOCK_RECT.position.y - 3, DOCK_RECT.size.x + 2, 7))
 	pc.fix_strays()
 	_coop_cfg_load()
+	# Täglicher Bonus (nicht in Tests/Demos und nicht auf dem Titelbild)
+	if not title_open and not _no_save and OS.get_environment("DEMO") == "" and not OS.get_cmdline_user_args().has("--smoke"):
+		var dly: String = gear.daily_check()
+		if dly != "":
+			get_tree().create_timer(1.5).timeout.connect(func() -> void:
+				_say(dly)
+				play_jingle("complete")
+				vfx.add("gp_crown", player + Vector2(0.0, -30.0), Color(1, 1, 1, 1), 1.0))
 	if open_coop and not title_open:
 		open_coop = false
 		menu_open = true
@@ -1219,6 +1231,7 @@ func _process(delta: float) -> void:
 	folk.update(delta)
 	pc.update(delta)
 	hero.update(delta)
+	gear.update(delta)
 	werk.update(delta)
 	horse_rear = maxf(0.0, horse_rear - delta)
 	_update_player(delta)
@@ -1582,9 +1595,72 @@ func ui_click(h: Dictionary) -> void:
 			_play("select", -8.0)
 		"cookbtn":
 			_cook(menu_sel)
+		"ftab":
+			if i == 3:
+				shop_mode = "smith"
+				menu_page = "shop"
+				menu_sel = 0
+			elif hud.forge_anim < 0.0:
+				hud.forge_tab = i
+			_play("select", -6.0)
+		"fk":
+			if hud.forge_anim < 0.0:
+				hud.forge_sel = i
+				_play("select", -8.0)
+		"fgo":
+			hud.forge_start()
+		"fopt":
+			if i == 0:
+				hud.forge_schutz = not hud.forge_schutz
+			else:
+				hud.forge_glueck = not hud.forge_glueck
+			_play("select", -6.0)
+		"fsock":
+			var fk2: Array = hud.forge_keys()
+			if hud.forge_sel < fk2.size() and gear.remove_gem(str(fk2[hud.forge_sel]), i):
+				_play("stone", -6.0, 1.6)
+				_save_game()
+		"fgem":
+			var fk3: Array = hud.forge_keys()
+			if hud.forge_sel < fk3.size():
+				var fkey: String = fk3[hud.forge_sel]
+				var gl: Array = hud.forge_gem_list(fkey)
+				if i < gl.size() and gear.have(str(gl[i])) > 0 and gear.insert_gem(fkey, str(gl[i])):
+					_play("powerup", -8.0, 1.5)
+					_ring(player, gear.col_of(str(gl[i])), 0.5, 3.0, 30.0)
+					_save_game()
+		"fcomb":
+			var gt: String = gear.GEM_ORDER[i / 3]
+			if gear.combine(gt, i % 3):
+				_say("%s verschmolzen!" % gear.name_of("%s:%d" % [gt, i % 3 + 1]))
+				_play("powerup", -6.0, 1.3)
+				_save_game()
+		"fhatch":
+			var got: String = gear.hatch()
+			if got != "":
+				_say("Ein %s ist geschlüpft! (Inventar -> Kostüm)" % gear.PETS[got][0])
+				play_jingle("victory")
+				_holy(player)
+				_save_game()
+		"cwing":
+			var wid: String = gear.WING_ORDER[i]
+			if gear.wings_owned.has(wid):
+				gear.wing = "" if gear.wing == wid else wid
+				_play("powerup", -8.0, 1.4)
+			else:
+				_play("nope", -8.0)
+		"cpet":
+			var pid: String = gear.PET_ORDER[i]
+			if gear.pets_owned.has(pid):
+				gear.pet = "" if gear.pet == pid else pid
+				gear.pet_p = player + Vector2(-14, -18)
+				_play("select", -6.0, 1.4)
+			else:
+				_play("nope", -8.0)
 		"close":
 			if menu_page == "look" or menu_page == "guide" or menu_page == "inventory" or menu_page == "cooking" \
-					or menu_page == "shop" or menu_page == "petcare" or menu_page == "map" or menu_page == "held" or menu_page == "vault":
+					or menu_page == "shop" or menu_page == "petcare" or menu_page == "map" or menu_page == "held" or menu_page == "vault" \
+					or menu_page == "forge" or menu_page == "kostuem":
 				menu_open = false
 				_play("menu", -4.0)
 			else:
@@ -2362,7 +2438,7 @@ func toggle_fullscreen() -> void:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 
 
-const TABS := ["inventory", "held", "guide", "look"]
+const TABS := ["inventory", "held", "kostuem", "guide", "look"]
 const GUIDE_CATS := ["Pflanzen", "Tiere", "Werkzeuge", "Gebäude", "Stadt", "Wildnis", "Tipps", "Monster", "Pilze", "Fische"]
 
 
@@ -2575,6 +2651,16 @@ func guide_list(cat: int) -> Array:
 				"In Höhlen landet ihr in derselben Ebene, jeder Sieg gibt allen Beute.",
 				"Knopf \"Hin\" auf der Koop-Seite bringt dich direkt zum Mitspieler.",
 				"Nur der Gastgeber beendet mit Schlafen den Tag für alle."]},
+			{"t": "Aufwerten bis +20", "icon": "", "lines": ["Bei Bruno dem Schmied: Waffen und Rüstung mit Aufwertsteinen verstärken.",
+				"+1 bis +7: Aufwertstein, +8 bis +14: Großer Aufwertstein, +15 bis +20: Himmelsstein.",
+				"Je höher, desto kleiner die Chance. Ab +5 fällt es bei Fehlschlag eine Stufe zurück - außer mit Schutzrune.",
+				"Ab +5 leuchtet die Waffe: blau, ab +10 violett, ab +15 golden, mit +20 in allen Farben."]},
+			{"t": "Sockel und Edelsteine", "icon": "", "lines": ["Waffen haben 1-3 Sockel, Rüstung 1-2. Edelsteine bei Bruno einsetzen.",
+				"Rubin = Schaden, Topas = Krit, Smaragd = Lebensraub (Waffe). Saphir = Rüstung, Seelenkristall = Energie.",
+				"3 gleiche Edelsteine verschmelzen zu einem besseren (I -> II -> III)."]},
+			{"t": "Flügel und Beute-Drachen", "icon": "", "lines": ["Inventar -> Kostüm: Flügel anziehen (mehr Tempo) und einen Beute-Drachen mitnehmen.",
+				"Beute-Drachen sammeln in Höhlen Beute ein und geben einen Bonus. Sie schlüpfen aus Dracheneiern.",
+				"Seltene Flügel bringen Bosse, die Gruft - und die erste Waffe auf +20."]},
 			{"t": "Monsterlager", "icon": "", "lines": ["In der Wildnis stehen Lager mit Pfahl und rotem Wimpel (Karte: roter Ring).",
 				"Dort wartet ein Rudel. Besiegte Monster wachsen nach wenigen Sekunden nach - ideal zum Farmen.",
 				"Viele Siege hintereinander ergeben eine Kette: mehr Erfahrung, alle 10 Siege Bonusmünzen.",
@@ -3020,7 +3106,28 @@ func _menu_key(key: int) -> void:
 			else:
 				_cook(menu_sel)
 		return
-	if menu_page == "look" or menu_page == "guide" or menu_page == "inventory" or menu_page == "held":
+	if menu_page == "forge":
+		var fks: Array = hud.forge_keys()
+		if key == KEY_ESCAPE or key == KEY_BACKSPACE:
+			if hud.forge_anim < 0.0:
+				menu_open = false
+				_play("menu", -4.0)
+		elif key == KEY_E or key == KEY_ENTER or key == KEY_SPACE:
+			if hud.forge_tab == 0:
+				hud.forge_start()
+		elif key in [KEY_A, KEY_LEFT, KEY_D, KEY_RIGHT, KEY_W, KEY_UP, KEY_S, KEY_DOWN] and hud.forge_anim < 0.0 and not fks.is_empty():
+			var dd := {KEY_W: -6, KEY_UP: -6, KEY_S: 6, KEY_DOWN: 6, KEY_A: -1, KEY_LEFT: -1, KEY_D: 1, KEY_RIGHT: 1}[key] as int
+			hud.forge_sel = clampi(hud.forge_sel + dd, 0, fks.size() - 1)
+			_play("select", -12.0)
+		elif key == KEY_Q or key == KEY_R:
+			hud.forge_tab = (hud.forge_tab + (3 if key == KEY_Q else 1)) % 3
+			_play("select", -8.0)
+		return
+	if menu_page == "kostuem" and (key == KEY_ESCAPE or key == KEY_BACKSPACE):
+		menu_open = false
+		_play("menu", -4.0)
+		return
+	if menu_page == "look" or menu_page == "guide" or menu_page == "inventory" or menu_page == "held" or menu_page == "kostuem":
 		if key == KEY_Q:
 			_tab(-1)
 			return
@@ -3540,7 +3647,7 @@ func _save_dict() -> Dictionary:
 	for fp in town.user_fence.keys():
 		ufl.append([(fp as Vector2i).x, (fp as Vector2i).y])
 	var data := {"v": 2, "w": W, "built": town.built, "bpos": bps, "pending": town.pending.keys(), "ufence": ufl, "upath": user_path.keys(), "friend": friend, "talk_day": talk_day, "gift_day": gift_day, "hives": hives.map(func(h): return [h["t"].x, h["t"].y, h["honey"]]), "sprinklers": sprinklers.map(func(v): return [v.x, v.y]), "giants": giants.map(func(gg): return [gg["t"].x, gg["t"].y, gg["k"], gg["hp"]]), "fest_done": fest_done, "gh_plus": gh_plus, "orchard": orchard.map(func(o): return [o["t"].x, o["t"].y, o["f"], o["age"]]), "scares": scares.map(func(v): return [v.x, v.y]), "orders": orders, "duenger": duenger, "fert": fert.keys(), "gh_tap": gh_tap_day, "pens": town.pens.map(func(pp): return [pp["k"], pp["t"].x, pp["t"].y, pp["fed"]]),
-			"fence_kit": town.fence_kit, "werk": werk.save(), "pc": pc.save(), "hero": hero.save(), "npc_q": town.npc_q, "npc_taken": town.npc_taken, "coins": coins, "wood": wood, "stone": stone, "forage": forage, "seeds": seeds,
+			"fence_kit": town.fence_kit, "werk": werk.save(), "pc": pc.save(), "hero": hero.save(), "gear": gear.save(), "npc_q": town.npc_q, "npc_taken": town.npc_taken, "coins": coins, "wood": wood, "stone": stone, "forage": forage, "seeds": seeds,
 			"harvest": harvest_inv, "dishes": dishes, "tool_lv": tool_lv, "boots": boots, "day": day,
 			"day_time": day_time, "hair": hair, "music": music_on, "music_lv": music_lv, "day_len": day_len_i, "home": interior.home_list, "furn": interior.furn_inv,
 			"floor_i": interior.floor_i, "wall_i": interior.wall_i, "door_x": interior.door_x, "win_v2": interior.win_v2,
@@ -3601,7 +3708,7 @@ func _load_dict(d: Dictionary) -> void:
 	var wlvd: Dictionary = d.get("wlv", {})
 	wlv = {}
 	for wk in wlvd.keys():
-		wlv[str(wk)] = int(wlvd[wk])
+		wlv[str(wk)] = clampi(int(wlvd[wk]), 0, 20)
 	var pv: Dictionary = d.get("potions", {})
 	for pk2 in POTION_ORDER:
 		potions[pk2] = int(pv.get(pk2, 0))
@@ -3686,6 +3793,7 @@ func _load_dict(d: Dictionary) -> void:
 	werk.load_state(d.get("werk", {}))
 	pc.load_state(d.get("pc", {}))
 	hero.load_state(d.get("hero", {}))
+	gear.load_state(d.get("gear", {}))
 	_apply_look(true)
 	var bd: Dictionary = d.get("built", {})
 	for k in bd.keys():
@@ -3959,15 +4067,16 @@ func _shop_items() -> Array:
 		return bl
 	if shop_mode == "smith":
 		var sl: Array = []
-		for wid in weapons:
-			var l: int = int(wlv.get(wid, 0))
-			var cst := upgrade_cost(wid)
-			var maxed := l >= WLV_MAX
-			sl.append({"kind": "wup", "key": wid, "icon": "wp:%d" % int(WEAPONS[wid]["icon"]), "coins": 0 if maxed else int(cst["coins"]),
-					"wood": 0, "stone": 0, "gems": 0 if maxed else int(cst["gems"]), "maxed": maxed, "ore": {} if maxed else cst["ore"],
-					"label": "%s  +%d%s" % [WEAPONS[wid]["name"], l, "  (max)" if maxed else "  →  +%d" % (l + 1)],
-					"desc": "Schaden jetzt %d, danach %d. Ab +3 braucht Bruno Erz, höhere Stufen auch Juwelen." % [int(weapon_dmg(wid)),
-						int(float(WEAPONS[wid]["dmg"]) * (1.0 + 0.4 * float(l + 1)) * hero.dmg_mult())]})
+		sl.append({"kind": "forge", "key": "", "icon": "gear:st2", "coins": 0, "wood": 0, "stone": 0,
+				"label": "Aufwerten, Sockel und Edelsteine", "desc": "Waffen und Rüstung mit Aufwertsteinen bis +20 verstärken, Edelsteine einsetzen."})
+		for gid in [["st1", 60, 0], ["st2", 450, 2], ["glueck", 350, 1], ["schutz", 1200, 5], ["ei", 2500, 10]]:
+			sl.append({"kind": "gbuy", "key": gid[0], "icon": "gear:" + str(gid[0]), "coins": int(gid[1]), "wood": 0, "stone": 0, "gems": int(gid[2]),
+					"label": "%s  (hast %d)" % [gear.name_of(gid[0]), gear.have(gid[0])], "desc": str(gear.ITEMS[gid[0]][1])})
+		for wg in [["feder", 1500, 15], ["fee", 1200, 12], ["fledermaus", 1000, 10], ["kristall", 4000, 40], ["phoenix", 8000, 60]]:
+			var own: bool = gear.wings_owned.has(wg[0])
+			sl.append({"kind": "wbuy", "key": wg[0], "icon": "ui3:rpg_feather", "coins": 0 if own else int(wg[1]), "wood": 0, "stone": 0,
+					"gems": 0 if own else int(wg[2]), "maxed": own,
+					"label": "%s%s" % [gear.WINGS[wg[0]][0], "  - hast du" if own else ""], "desc": "Flügel zum Anziehen (Inventar -> Kostüm): sieht toll aus und +%d %% Tempo." % int(gear.WINGS[wg[0]][5])})
 		# Arbeitsgeräte mit Erz verbessern
 		for gid in ItemsScript.GADGET_ORDER:
 			var glv := gad_lv(gid)
@@ -4071,6 +4180,11 @@ func _shop_buy(idx: int) -> void:
 		_say("Dafür fehlt dir noch etwas" + ((" (Erz: %s)" % ore_text(od0)) if not od0.is_empty() else ""))
 		_play("nope", -6.0)
 		return
+	if kind == "forge":
+		menu_page = "forge"
+		menu_sel = 0
+		_play("stone", -6.0, 1.3)
+		return
 	coins -= c
 	wood -= w
 	stone -= s
@@ -4090,6 +4204,16 @@ func _shop_buy(idx: int) -> void:
 		boots += 1
 		_say("Wanderstiefel gekauft!")
 		_fx(player + Vector2(0, -14))
+	elif kind == "gbuy":
+		gear.add(key, 1)
+		_say("%s gekauft (jetzt %d)" % [gear.name_of(key), gear.have(key)])
+		_play("stone", -4.0, 1.5)
+	elif kind == "wbuy":
+		gear.wings_owned.append(key)
+		gear.wing = key
+		_say("%s angelegt! (Inventar -> Kostüm)" % gear.WINGS[key][0])
+		_holy(player)
+		play_jingle("victory")
 	elif kind == "wup":
 		wlv[key] = int(wlv.get(key, 0)) + 1
 		_say("%s ist jetzt +%d!" % [WEAPONS[key]["name"], int(wlv[key])])
@@ -4877,7 +5001,7 @@ func _cycle_weapon(dir: int) -> void:
 func weapon_dmg(wid: String) -> float:
 	var m: float = hero.dmg_mult() if hero != null else 1.0
 	var gp := 1.0 + 0.1 * float(gruft_pow) if gruft2d else 1.0
-	return float(WEAPONS[wid]["dmg"]) * (1.0 + 0.4 * float(int(wlv.get(wid, 0)))) * m * gp
+	return float(WEAPONS[wid]["dmg"]) * GearScript.plus_mult(int(wlv.get(wid, 0))) * (1.0 + gear.dmg_bonus(wid)) * m * gp
 
 
 func upgrade_cost(wid: String) -> Dictionary:
@@ -5495,6 +5619,11 @@ const ACHIEVEMENTS := [
 	["feuer3", "Lagerfeuer-Romantik", "Entzünde 3 Lagerfeuer in der Wildnis", "lagerfeuer", 3, 80],
 	["jagd10", "Jäger und Sammler", "Erlege 10 Wildtiere", "jagd", 10, 60],
 	["nest3", "Nestbrecher", "Besiege 3 Bosse in ihren Nestern", "wildbosse", 3, 300],
+	["plus10", "Leuchtende Klinge", "Werte etwas auf +10 auf", "@plus", 10, 400],
+	["plus15", "Meisterschmied", "Werte etwas auf +15 auf", "@plus", 15, 1500],
+	["plus20", "Legende der Schmiede", "Werte etwas auf +20 auf", "@plus", 20, 5000],
+	["fluegel", "Abgehoben", "Besitze 3 Paar Flügel", "@wings", 3, 300],
+	["drachen", "Drachenhüter", "Besitze 4 Beute-Drachen", "@dragons", 4, 600],
 	["block50", "Wildnis-Baumeister", "Setze 50 Bausteine in der Wildnis", "bloecke", 50, 150],
 	["laub10", "Laubwühler", "Durchwühle 10 Laubhaufen im Herbstwald", "laub", 10, 80],
 ]
@@ -5504,6 +5633,15 @@ func ach_value(stat: String) -> int:
 	match stat:
 		"@quest":
 			return quest_i
+		"@plus":
+			var bp: int = gear.best_plus
+			for wk in wlv.keys():
+				bp = maxi(bp, int(wlv[wk]))
+			return bp
+		"@wings":
+			return gear.wings_owned.size()
+		"@dragons":
+			return gear.pets_owned.size()
 		"@pets":
 			return pets.size()
 		"@horse":
@@ -5728,7 +5866,7 @@ func _update_player(delta: float) -> void:
 		face_left = dir.x < 0.0
 	elif dir.y != 0.0:
 		face = Vector2(0.0, signf(dir.y))
-	var speed: float = (RUN_SPEED if running else WALK_SPEED) * (1.0 + 0.12 * float(boots)) * ((1.3 if tame.ult("tempo") else 1.0 + 0.1 * tame.pw()) if tame.has("tempo") else 1.0)
+	var speed: float = (RUN_SPEED if running else WALK_SPEED) * (1.0 + 0.12 * float(boots)) * gear.speed_mult() * ((1.3 if tame.ult("tempo") else 1.0 + 0.1 * tame.pw()) if tame.has("tempo") else 1.0)
 	if hero.blocking:
 		speed *= 0.5
 	if eat_buff > 0.0:
@@ -7196,9 +7334,9 @@ func _interact() -> void:
 	if not indoor and area == "town" and town.smith_near(player):
 		shop_mode = "smith"
 		menu_open = true
-		menu_page = "shop"
+		menu_page = "forge"
 		menu_sel = 0
-		_say("Schmied: Klonk! Zeig mal deine Waffen.")
+		_say("Schmied: Klonk! Zeig mal, was ich verstärken soll.")
 		_play("stone", -6.0, 1.4)
 		return
 	if indoor:
@@ -9721,6 +9859,121 @@ func _demo_step() -> void:
 		elif f == 55:
 			_demo_shot("b1_build")
 			print("BUILD fences=", town.user_fence.size(), " paths=", user_path.size(), " wood=", wood, " stone=", stone)
+			get_tree().quit()
+		return
+	if OS.get_environment("DEMO_FORGE") != "":
+		if f == 2:
+			coins = 90000
+			forage["juwel"] = 200
+			for it in ["st1", "st2", "st3"]:
+				gear.items[it] = 30
+			gear.items["schutz"] = 3
+			gear.items["glueck"] = 3
+			gear.items["ei"] = 2
+			for gt in gear.GEM_ORDER:
+				gear.gems[gt + ":1"] = 5
+				gear.gems[gt + ":2"] = 2
+			if not weapons.has("flamme"):
+				weapons.append("flamme")
+			weapon = "flamme"
+			wlv["flamme"] = 6
+			for aid in ["helm_eisen", "brust_eisen", "stiefel_eisen", "schild_eisen"]:
+				hero.buy(aid)
+			gear.alv["brust_eisen"] = 12
+			shop_mode = "smith"
+			menu_open = true
+			menu_page = "forge"
+			hud.forge_sel = maxi(0, hud.forge_keys().find("w:flamme"))
+		elif f == 20:
+			_demo_shot("fo1_forge")
+			hud.forge_schutz = true
+			hud.forge_start()
+		elif f == 42:
+			_demo_shot("fo2_charge")
+		elif f == 75:
+			_demo_shot("fo3_result")
+			print("FORGE result ", hud.forge_res, " flamme +", wlv["flamme"])
+		elif f == 140:
+			for k in 25:
+				var rs: Dictionary = gear.enhance("w:flamme", false, false)
+				if int(wlv["flamme"]) >= 20:
+					break
+			print("FORGE after tries +", wlv["flamme"], " st1 ", gear.have("st1"), " st2 ", gear.have("st2"), " st3 ", gear.have("st3"))
+			hud.forge_tab = 1
+			gear.insert_gem("w:flamme", "rubin:2")
+			gear.insert_gem("w:flamme", "topas:1")
+		elif f == 160:
+			_demo_shot("fo4_sock")
+			hud.forge_tab = 2
+		elif f == 175:
+			_demo_shot("fo5_gems")
+			gear.hatch()
+			gear.hatch()
+			menu_open = false
+			_set_area("dungeon")
+			hp_max = 200
+			hp = 200
+			wlv["flamme"] = 5
+		elif f == 200:
+			_demo_shot("fo6_p5")
+			wlv["flamme"] = 10
+		elif f == 225:
+			_demo_shot("fo7_p10")
+			wlv["flamme"] = 15
+		elif f == 250:
+			_demo_shot("fo8_p15")
+			wlv["flamme"] = 20
+		elif f == 275:
+			_demo_shot("fo9_p20")
+			act_anim = "attack"
+			act_t = 0.0
+		elif f == 285:
+			_demo_shot("fo10_p20atk")
+			for wg in gear.WING_ORDER:
+				if not gear.wings_owned.has(wg):
+					gear.wings_owned.append(wg)
+			gear.wing = "himmel"
+			if not gear.pets_owned.has("altweiss"):
+				gear.pets_owned.append("altweiss")
+			gear.pet = "altweiss"
+			for k in 8:
+				dungeon.loot.append({"p": player + Vector2(randf_range(-80, 80), randf_range(-60, 60)), "kind": "gear", "gid": "st1", "v": 1, "t": 0.0, "vel": Vector2.ZERO, "idx": 0})
+		elif f == 300:
+			_demo_shot("fo11_wings")
+		elif f == 340:
+			print("FORGE loot left ", dungeon.loot.size(), " st1 ", gear.have("st1"))
+			_demo_shot("fo12_pet")
+			menu_open = true
+			menu_page = "kostuem"
+		elif f == 360:
+			_demo_shot("fo13_kostuem")
+			menu_open = false
+			_leave_dungeon()
+			gear.wing = "phoenix"
+			player = Vector2(43 * T + 8, 33 * T)
+			day_time = DAY_LENGTH * 0.4
+			cam.position = player
+			cam.reset_smoothing()
+		elif f == 400:
+			_demo_shot("fo14_phoenix")
+			gear.wing = "drache"
+		elif f == 410:
+			_demo_shot("fo15_drache")
+			gear.wing = "fee"
+		elif f == 420:
+			_demo_shot("fo16_fee")
+			gear.wing = "kristall"
+		elif f == 430:
+			_demo_shot("fo17_kristall")
+			gear.wing = "schatten"
+		elif f == 440:
+			_demo_shot("fo18_schatten")
+			gear.wing = "fledermaus"
+		elif f == 450:
+			_demo_shot("fo19_fleder")
+			gear.wing = "feder"
+		elif f == 460:
+			_demo_shot("fo20_feder")
 			get_tree().quit()
 		return
 	if OS.get_environment("DEMO_ARMOR") != "":
@@ -14255,6 +14508,7 @@ func _draw_buff_aura() -> void:
 func _draw_player() -> void:
 	if title_open:
 		return
+	gear.draw_pet(self)
 	_draw_buff_aura()
 	if riding and not dun and not indoor:
 		_draw_horse(player, true)
@@ -14357,6 +14611,10 @@ func _draw_player() -> void:
 		var behind: bool = armed and not wst.is_empty() and bool(wst["behind"])
 		if behind:
 			_draw_weapon(wst)
+		if not indoor or area == "stall":
+			if armed:
+				gear.draw_plus_aura(self, player, int(wlv.get(weapon, 0)), anim_t)
+			gear.draw_wings(self, player + poff, face_left, anim_t, moving)
 		draw_set_transform(player + poff, prot, Vector2((-1.0 if face_left else 1.0) * pscale.x, pscale.y) * PLAYER_SCALE)
 		draw_texture_rect_region(tex, Rect2(-PLAYER_ANCHOR, PLAYER_FRAME), src, pmod)
 		draw_wear(wear, anim, f, -PLAYER_ANCHOR)
@@ -14388,7 +14646,7 @@ func _draw_player() -> void:
 
 ## Haltung der aktuellen Waffe: beim Schlag schwingt die echte Waffe im Bogen, sonst hängt sie in der Hand.
 func _weapon_pose() -> Dictionary:
-	if not dun or dungeon.mode == "sea":
+	if (not dun and area != "wild") or (dun and dungeon.mode == "sea"):
 		return {}
 	var base := atan2(face.y, face.x)
 	var hand := player + (Vector2(0.0, -8.0) + face * 2.0) * PLAYER_SCALE
@@ -14416,7 +14674,7 @@ var last_wpose := {}
 
 ## Leuchten der Waffe im additiven Effekt-Layer (vfx.gd): Aura um die Klinge in der Elementfarbe.
 func draw_weapon_glow(c: CanvasItem) -> void:
-	if last_wpose.is_empty() or not dun:
+	if last_wpose.is_empty() or not (dun or area == "wild"):
 		return
 	var st: Dictionary = last_wpose
 	last_wpose = {}
@@ -14427,6 +14685,8 @@ func draw_weapon_glow(c: CanvasItem) -> void:
 	var hand: Vector2 = st["hand"]
 	var ang: float = st["ang"]
 	var sc := 0.42 + float(wd["reach"]) / 260.0
+	# Aufwertung: ab +5 leuchtet die Waffe, immer stärker bis +20
+	gear.draw_plus_glow(c, hand, ang, sc, tx, int(wlv.get(weapon, 0)), anim_t)
 	var pul := 0.75 + 0.25 * sin(anim_t * 5.0) + 0.1 * sin(anim_t * 17.0)
 	var dirv := Vector2.from_angle(ang)
 	if wg <= 0.0:
@@ -14494,6 +14754,7 @@ func _draw_weapon(st: Dictionary) -> void:
 	draw_texture_rect(tx, Rect2(-4, -28, 32, 32), false)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	_weapon_idle_fx(hand, ang, sc)
+	gear.plus_particles(hand, ang, sc, int(wlv.get(weapon, 0)))
 	if bool(st["swing"]):
 		var tip := hand + Vector2.from_angle(ang) * 26.0 * sc
 		_weapon_fx(tip, wc, wg)
@@ -16656,7 +16917,7 @@ func coop_state() -> Array:
 		if dungeon.mode != "cave":
 			dl += " · %d" % dungeon.sub
 	return [snappedf(player.x, 0.1), snappedf(player.y, 0.1), area, indoor, anim, f, face_left, hair, look, coop_player_name(), snappedf(jump_z(), 0.1),
-			dk, dungeon.root_seed if dun else 0, coop_dun_tag if dun else "", snappedf(dungeon.lvl_t, 0.1) if dun else 0.0, dl, hp, hp_max]
+			dk, dungeon.root_seed if dun else 0, coop_dun_tag if dun else "", snappedf(dungeon.lvl_t, 0.1) if dun else 0.0, dl, hp, hp_max, gear.wing]
 
 
 ## Uhrzeit und Tag kommen beim Gast vom Gastgeber

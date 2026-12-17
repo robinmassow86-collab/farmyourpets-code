@@ -72,6 +72,8 @@ func gain_xp(n: int) -> void:
 		return
 	if float(g.buffs.get("xp", 0.0)) > 0.0:
 		n = int(roundf(float(n) * 1.5))
+	if g.gear != null and g.gear.perk("xp") > 0.0:
+		n = int(roundf(float(n) * (1.0 + g.gear.perk("xp"))))
 	xp += n
 	g.hud.floater(g.player + Vector2(0, -26), "+%d EP" % n, Color(0.6, 0.9, 1.0))
 	while xp >= xp_need():
@@ -107,11 +109,11 @@ func dmg_mult() -> float:
 
 
 func mana_max() -> float:
-	return 100.0 + 10.0 * float(int(stats["mag"]))
+	return 100.0 + 10.0 * float(int(stats["mag"])) + (g.gear.mana_bonus() if g.gear != null else 0.0)
 
 
 func armor() -> int:
-	var a := int(stats["def"])
+	var a: int = int(stats["def"]) + (int(g.gear.armor_bonus()) if g.gear != null else 0)
 	for s in ["helm", "brust", "stiefel"]:
 		var id: String = equip[s]
 		if id != "":
@@ -121,7 +123,7 @@ func armor() -> int:
 
 func block_power() -> float:
 	var id: String = equip["schild"]
-	return 0.5 if id == "" else float(ARMOR[id][2]) / 100.0
+	return 0.5 if id == "" else minf(0.98, float(ARMOR[id][2]) / 100.0 + (g.gear.block_bonus() if g.gear != null else 0.0))
 
 
 ## Schaden nach Rüstung und Blocken. Gibt die tatsächlichen halben Herzen zurück.
