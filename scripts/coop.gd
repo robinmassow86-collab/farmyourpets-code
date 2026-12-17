@@ -513,9 +513,11 @@ func _wild(bset: Dictionary, bdel: Array, rset: Dictionary, fset: Dictionary) ->
 		var v: Variant = JSON.parse_string(str(bset[k]))
 		if typeof(v) == TYPE_DICTIONARY:
 			w.blocks[str(k)] = v
+			w.ground_ver += 1
 			_snap_blocks[str(k)] = str(bset[k])
 	for k in bdel:
 		w.blocks.erase(str(k))
+		w.ground_ver += 1
 		_snap_blocks.erase(str(k))
 	for k in rset.keys():
 		var v2: Variant = JSON.parse_string(str(rset[k]))

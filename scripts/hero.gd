@@ -120,6 +120,8 @@ func mana_max() -> float:
 
 func armor() -> int:
 	var a: int = int(stats["def"]) + (int(g.gear.armor_bonus()) if g.gear != null else 0)
+	if g.klassen != null:
+		a += int(g.klassen.armor_bonus())
 	for s in ["helm", "brust", "stiefel"]:
 		var id: String = equip[s]
 		if id != "":
@@ -143,7 +145,8 @@ func reduce(dmg: int, from: Vector2) -> int:
 				g._play("stone", -2.0, 1.8)
 				block_fx = 0.4
 				g.mana = minf(mana_max(), g.mana + 8.0)
-				g.dungeon.stagger_near(g.player + block_dir * 14.0)
+				if g.dun:
+					g.dungeon.stagger_near(g.player + block_dir * 14.0)
 				return 0
 			d *= 1.0 - block_power()
 			g.mana = maxf(0.0, g.mana - 6.0)
@@ -159,7 +162,8 @@ func reduce(dmg: int, from: Vector2) -> int:
 
 func update(delta: float) -> void:
 	block_fx = maxf(0.0, block_fx - delta)
-	var want: bool = g.dun and not g.menu_open and (Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) \
+	var fight: bool = g.dun or (g.area == "wild" and not g.wildnis.build_on)
+	var want: bool = fight and not g.menu_open and (Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) \
 			or Input.is_physical_key_pressed(KEY_CTRL) or Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT) > 0.5) and g.mana > 1.0
 	if g.demo_block != Vector2.ZERO:
 		want = true

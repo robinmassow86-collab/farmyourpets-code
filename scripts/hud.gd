@@ -797,7 +797,6 @@ func _draw() -> void:
 		_draw_quest()
 	if game.dun or game.area == "wild":
 		_draw_hearts()
-		_draw_skillbar()
 	if game.area == "wild" and not game.dun:
 		_draw_chain()
 	_shift(Vector2((1.0 - _ie(0.1) + mh) * 140.0, 0.0))
@@ -808,7 +807,9 @@ func _draw() -> void:
 		_draw_wild_minimap()
 	_draw_buff_row(168.0 if game.dun else (116.0 if game.area == "wild" else (78.0 if game.moon_open() and game.moon_phase() == 6 else 62.0)))
 	_shift(Vector2(0.0, (1.0 - _ie(0.35) + mh) * 60.0))
-	if game.dun:
+	if game.combat_bar and not (game.area == "wild" and game.wildnis.build_on) and not (game.build_open and game.place_mode != ""):
+		_draw_combat_bar()
+	elif game.dun:
 		_draw_weapon_bar()
 	elif game.build_open and game.place_mode != "":
 		_draw_build_pal()
@@ -1235,7 +1236,7 @@ func _draw_orders() -> void:
 		_text(Vector2(r.position.x + 36, y + 10), "%d M" % int(o["pay"]), S_SM, C_ACC, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 44)
 
 
-func _draw_hints() -> void:
+func _hint_text() -> String:
 	var hint_s := ""
 	if game.dun:
 		hint_s = str(game.dungeon.hint)
@@ -1308,6 +1309,20 @@ func _draw_hints() -> void:
 		hint_s = "Warte auf einen Biss ..."
 	elif game.near_any_door():
 		hint_s = "Haus betreten"
+	return hint_s
+
+
+## Hinweis-Text nur 10x pro Sekunde neu ermitteln (viele Abstands-Abfragen)
+var _hint_s := ""
+var _hint_t := 0.0
+
+
+func _draw_hints() -> void:
+	_hint_t -= _dt
+	if _hint_t <= 0.0:
+		_hint_t = 0.1
+		_hint_s = _hint_text()
+	var hint_s := _hint_s
 	if hint_s != "" and not game.menu_open and game.dlg.is_empty():
 		var key := "A" if game.pad_mode else "E"
 		if hint_s.length() > 4 and hint_s.substr(1, 3) == " - ":
@@ -1321,6 +1336,8 @@ func _draw_hints() -> void:
 		_text(Vector2(r.position.x + 3, r.position.y + 11), key, S_XS, C_INK, HORIZONTAL_ALIGNMENT_CENTER, 11.0)
 		_text(Vector2(r.position.x + 18, r.position.y + 11), hint_s, S_SM, C_TXT)
 	var help := [["Esc", "Menü / Beenden"], ["Leertaste", "Springen"], ["V", "Gesten"], ["M", "Karte"], ["I", "Inventar"], ["G", "Guide"]]
+	if game.area == "wild" and not game.dun:
+		help = [["Esc", "Menü"], ["Leertaste", "Rolle"], ["Rechtsklick", "Blocken"], ["Tab", "Leiste"], ["M", "Karte"], ["I", "Inventar"]]
 	if game.area == "farm" and not game.indoor:
 		help.insert(2, ["P", "Bauen"])
 		if int(game.duenger) > 0:
@@ -1330,7 +1347,7 @@ func _draw_hints() -> void:
 	if game.pad_mode:
 		help = [["Start", "Menü"], ["Y", "Inventar"], ["Select", "Guide"]]
 	if game.dun:
-		help = [["Maus", "Schlag (halten)"], ["Rechtsklick", "Blocken"], ["F", "Zauber"], ["1-9", "Waffe"], ["Esc", "Menü"]] if not game.pad_mode else [["A", "Schlag"], ["LT", "Blocken"], ["LB/RB", "Waffe"], ["Start", "Menü"]]
+		help = ([["Klick", "Laufen / Angriff"], ["Rechtsklick", "Blocken"], ["Leertaste", "Rolle"], ["Q/R", "Waffe"], ["Tab", "Leiste"]] if game.combat_bar else [["Maus", "Schlag (halten)"], ["Rechtsklick", "Blocken"], ["F", "Zauber"], ["1-9", "Waffe"], ["Esc", "Menü"]]) if not game.pad_mode else [["A", "Schlag"], ["LT", "Blocken"], ["LB/RB", "Waffe"], ["Start", "Menü"]]
 	var hy := VH - 6.0 - float(help.size() - 1) * 13.0
 	if game.build_open and game.place_mode != "":
 		hy -= 66.0
@@ -4012,6 +4029,19 @@ func modulate_bar(er: Rect2, mf: float) -> void:
 ## Spieler-Rahmen wie in Online-Rollenspielen: Stufe, Leben, Energie, Erfahrung
 func _draw_hearts() -> void:
 	var h = game.hero
+	if game.combat_bar:
+		# Leben/Mana stehen an der Kampfleiste - hier nur Stufe, Klasse, Erfahrung (fein)
+		var cr := Rect2(8.0, 50.0, 118.0, 26.0)
+		_fpanel(cr)
+		var cc := Vector2(cr.position.x + 13.0, cr.position.y + 13.0)
+		draw_circle(cc, 10.0, Color(0.12, 0.08, 0.05))
+		draw_arc(cc, 10.0, 0.0, TAU, 28, Color(1.0, 0.82, 0.5, 0.5), 1.0, true)
+		draw_arc(cc, 10.0, -PI * 0.5, -PI * 0.5 + TAU * float(h.xp) / float(maxi(1, h.xp_need())), 28, Color("7fd0ff"), 1.5, true)
+		_text(Vector2(cc.x - 12, cc.y + 4.0), str(h.level), S_XS if h.level >= 100 else S_SM, UI_GOLD, HORIZONTAL_ALIGNMENT_CENTER, 24.0)
+		var kl = game.klassen
+		_text(Vector2(cr.position.x + 28, cr.position.y + 11), game.coop_player_name() if Coop.active() else "Stufe %d" % h.level, S_XS, C_TXT)
+		_text(Vector2(cr.position.x + 28, cr.position.y + 20), kl.cname() + ("  ·  %d FP" % kl.sp_free() if kl.cls != "" and kl.sp_free() > 0 else ""), S_XS - 1, kl.ccol())
+		return
 	var r := Rect2(8.0, 50.0, 158.0, 32.0)
 	_grad_rr(r, 8.0, Color(0.1, 0.06, 0.16, 0.88), Color(0.05, 0.03, 0.09, 0.88))
 	_rim_rr(r, 8.0, Color(1.0, 0.8, 0.45, 0.35))
@@ -4044,42 +4074,272 @@ func _draw_hearts() -> void:
 	draw_rect(Rect2(xr.position, Vector2(xr.size.x * clampf(float(h.xp) / float(maxi(1, h.xp_need())), 0.0, 1.0), 2.0)), Color("ffd27a"))
 
 
-## Fertigkeiten-Leiste neben dem Lebensrahmen: 3 Felder mit Taste, Mana und Abklingzeit
-func _draw_skillbar() -> void:
+## ---------------------------------------------------------------- Feine Rahmen (schmal, elegant)
+func _fpanel(r: Rect2, accent: Color = Color(1.0, 0.82, 0.5, 0.32), fill: Color = Color(0.055, 0.045, 0.085, 0.88)) -> void:
+	draw_rect(r, fill)
+	draw_rect(r, accent, false, 1.0)
+	draw_line(Vector2(r.position.x + 1, r.position.y + 1), Vector2(r.end.x - 1, r.position.y + 1), Color(1, 1, 1, 0.06), 1.0)
+
+
+func _fbtn(r: Rect2, label: String, t: String, i: int = 0, on: bool = true, hot: bool = false) -> void:
+	_hit(r, t, i)
+	var hv := _is_hover(t, i) and on
+	draw_rect(r, Color(0.9, 0.7, 0.35, 0.22 if hv else (0.14 if hot and on else 0.05)))
+	draw_rect(r, Color(1.0, 0.82, 0.5, 0.75 if hv else (0.5 if hot and on else 0.25)), false, 1.0)
+	_text(Vector2(r.position.x, r.position.y + r.size.y * 0.5 + 3.0), label, S_XS, (UI_GOLD if hv or hot else C_TXT) if on else UI_DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+
+
+## Ein Skill-Symbol mit dünnem Rahmen in Klassenfarbe
+func _skill_icon(r: Rect2, s: Dictionary, col: Color, dim: bool) -> void:
+	draw_rect(r, Color(0.03, 0.025, 0.05, 0.9))
+	draw_rect(r, Color(col.r, col.g, col.b, 0.35 if dim else 0.85), false, 1.0)
+	var ic := r.grow(-maxf(2.0, r.size.x * 0.14))
+	draw_texture_rect(_u3(str(s.get("ic", "rpg_swords"))), ic, false, Color(1, 1, 1, 0.3) if dim else Color(1, 1, 1, 1))
+	if str(s.get("k", "")) == "pas":
+		draw_rect(Rect2(r.position.x, r.end.y - 2, r.size.x, 2), Color(col.r, col.g, col.b, 0.6))
+
+
+## ---------------------------------------------------------------- Kampfleiste (unten, wie im MMO)
+## 1 Angriff · 2-7 Fertigkeiten · 8 Heiltrank · 9 Manatrank · 0 Heimkehr. Leben und Mana darüber.
+const CB_SLOT := 22.0
+
+
+func combat_slot_rect(i: int) -> Rect2:
+	var w := CB_SLOT * 10.0 + 2.0 * 9.0
+	var x0 := (VW - w) * 0.5
+	return Rect2(x0 + float(i) * (CB_SLOT + 2.0), VH - CB_SLOT - 6.0, CB_SLOT, CB_SLOT)
+
+
+func _draw_combat_bar() -> void:
 	var kl = game.klassen
-	if kl.cls == "":
-		if kl.can_choose():
-			var rr := Rect2(170.0, 54.0, 92.0, 24.0)
-			_grad_rr(rr, 7.0, Color(0.16, 0.08, 0.22, 0.88), Color(0.08, 0.04, 0.12, 0.88))
-			_rim_rr(rr, 7.0, Color(1.0, 0.8, 0.45, 0.25 + 0.35 * absf(sin(_t * 3.0))))
-			_text(Vector2(rr.position.x, rr.position.y + 10.0), "Klasse wählbar!", S_XS, UI_GOLD, HORIZONTAL_ALIGNMENT_CENTER, rr.size.x)
-			_text(Vector2(rr.position.x, rr.position.y + 19.0), "Menü -> Klasse", S_XS - 1, C_TXT, HORIZONTAL_ALIGNMENT_CENTER, rr.size.x)
-		return
-	var sk: Array = kl.skills()
-	var cc: Color = kl.ccol()
-	for i in sk.size():
-		var s: Array = sk[i]
-		var r := Rect2(170.0 + float(i) * 30.0, 52.0, 28.0, 28.0)
-		_grad_rr(r, 6.0, Color(0.14, 0.08, 0.2, 0.92), Color(0.06, 0.03, 0.1, 0.92))
-		var ok: bool = float(game.mana) >= float(s[2]) and float(kl.cds[i]) <= 0.0
-		_rim_rr(r, 6.0, Color(cc.r, cc.g, cc.b, 0.85 if ok else 0.3))
-		draw_texture_rect(_u3(str(s[1])), Rect2(r.position + Vector2(5, 4), Vector2(18, 18)), false,
-				Color(1, 1, 1, 1) if float(game.mana) >= float(s[2]) else Color(0.5, 0.6, 1.0, 0.55))
-		var cdf: float = float(kl.cds[i]) / float(s[3])
-		if cdf > 0.0:
-			draw_rect(Rect2(r.position.x + 2, r.position.y + 2 + (r.size.y - 4) * (1.0 - cdf), r.size.x - 4, (r.size.y - 4) * cdf), Color(0, 0, 0, 0.6))
-			_text(Vector2(r.position.x, r.position.y + 17.0), str(int(ceilf(float(kl.cds[i])))), S_SM, Color(1, 1, 1, 0.95), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
-		_text(Vector2(r.end.x - 9, r.end.y - 1.5), str(kl.KEYS[i]), S_XS - 1, UI_GOLD)
-	_text(Vector2(170.0, 89.0), kl.cname(), S_XS, cc, HORIZONTAL_ALIGNMENT_CENTER, 88.0)
+	var r0 := combat_slot_rect(0)
+	var r9 := combat_slot_rect(9)
+	var panel := Rect2(r0.position.x - 4.0, r0.position.y - 16.0, r9.end.x - r0.position.x + 8.0, CB_SLOT + 20.0)
+	_fpanel(panel)
+	# Leben und Mana
+	var bw := (panel.size.x - 12.0) * 0.5
+	var hr := Rect2(panel.position.x + 4.0, panel.position.y + 4.0, bw, 7.0)
+	var mr := Rect2(hr.end.x + 4.0, hr.position.y, bw, 7.0)
+	var hf := clampf(float(game.hp) / maxf(1.0, float(game.hp_max)), 0.0, 1.0)
+	var mf: float = clampf(game.mana / game.hero.mana_max(), 0.0, 1.0)
+	draw_rect(hr, Color(0.16, 0.03, 0.05, 0.95))
+	draw_rect(Rect2(hr.position, Vector2(hr.size.x * hf, hr.size.y)), Color(0.82, 0.16, 0.2) if hf > 0.3 else Color(1.0, 0.25, 0.25).lerp(Color(1, 1, 1), 0.25 * sin(_t * 8.0)))
+	draw_rect(Rect2(hr.position, Vector2(hr.size.x * hf, 2.0)), Color(1, 0.6, 0.6, 0.35))
+	draw_rect(hr, Color(1, 0.8, 0.7, 0.25), false, 1.0)
+	draw_rect(mr, Color(0.03, 0.05, 0.16, 0.95))
+	draw_rect(Rect2(mr.position, Vector2(mr.size.x * mf, mr.size.y)), Color(0.2, 0.42, 0.95))
+	draw_rect(Rect2(mr.position, Vector2(mr.size.x * mf, 2.0)), Color(0.6, 0.8, 1, 0.35))
+	draw_rect(mr, Color(0.7, 0.8, 1, 0.25), false, 1.0)
+	_text(Vector2(hr.position.x, hr.end.y - 0.5), "%d / %d" % [game.hp, game.hp_max], S_XS - 2, Color(1, 1, 1, 0.95), HORIZONTAL_ALIGNMENT_CENTER, hr.size.x)
+	_text(Vector2(mr.position.x, mr.end.y - 0.5), "%d / %d" % [int(game.mana), int(game.hero.mana_max())], S_XS - 2, Color(1, 1, 1, 0.95), HORIZONTAL_ALIGNMENT_CENTER, mr.size.x)
+	var col: Color = kl.ccol()
+	var tip := ""
+	for i in 10:
+		var r := combat_slot_rect(i)
+		_hit(r, "cbar", i)
+		var hv := _is_hover("cbar", i)
+		draw_rect(r, Color(0.025, 0.02, 0.04, 0.92))
+		var key := str((i + 1) % 10)
+		if i == 0:
+			var wd: Dictionary = game.WEAPONS[game.weapon]
+			draw_texture_rect(game.dungeon.wp_tex[int(wd["icon"])], r.grow(-3.0), false)
+			var wl: int = int(game.wlv.get(game.weapon, 0))
+			if wl > 0:
+				_text(Vector2(r.position.x, r.end.y - 1.0), "+%d" % wl, S_XS - 3, C_ACC, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 1.0)
+			if hv:
+				tip = "%s - Angriff (Klick auf Gegner oder 1)  ·  Q/R Waffe wechseln" % str(wd["name"])
+		elif i <= 6:
+			var id: String = str(kl.bar[i - 1]) if kl.cls != "" else ""
+			if id != "":
+				var s: Dictionary = kl.sk(id)
+				var ok: bool = float(game.mana) >= kl.mana_of(id)
+				var ic := r.grow(-2.0)
+				draw_texture_rect(_u3(str(s["ic"])), ic, false, Color(1, 1, 1, 1) if ok else Color(0.45, 0.55, 1.0, 0.55))
+				var cd := float(kl.cds.get(id, 0.0))
+				if cd > 0.0:
+					var f: float = cd / maxf(0.1, kl.cd_of(id))
+					draw_rect(Rect2(r.position.x, r.position.y + r.size.y * (1.0 - f), r.size.x, r.size.y * f), Color(0, 0, 0, 0.62))
+					_text(Vector2(r.position.x, r.position.y + 14.0), str(int(ceilf(cd))), S_XS, Color(1, 1, 1, 0.95), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+				if kl.card_eq.has(id):
+					draw_rect(Rect2(r.end.x - 4, r.position.y + 1, 3, 3), Color(1, 0.85, 0.4))
+				if hv:
+					tip = "%s  Stufe %d  ·  %d Mana  ·  %s" % [str(s["n"]), kl.lv(id), int(kl.mana_of(id)), str(s["d"])]
+			elif hv:
+				tip = "Leerer Platz - Menü -> Klasse: Fertigkeit auf die Leiste legen"
+		elif i <= 8:
+			var pk := "heil" if i == 7 else "energie"
+			var pd: Dictionary = game.POTIONS[pk]
+			var n: int = int(game.potions[pk])
+			draw_texture_rect(_u3(str(pd["icon"])), r.grow(-3.0), false, Color(1, 1, 1, 1.0 if n > 0 else 0.3))
+			_text(Vector2(r.position.x, r.end.y - 1.0), str(n), S_XS - 3, C_TXT if n > 0 else C_MUT, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 1.0)
+			if hv:
+				tip = "%s - %s" % [pd["name"], pd["desc"]]
+		else:
+			var hs: int = int(game.home_scrolls)
+			draw_texture_rect(_item_tex("portalrolle"), r.grow(-3.0), false, Color(1, 1, 1, 1.0 if hs > 0 else 0.3))
+			_text(Vector2(r.position.x, r.end.y - 1.0), str(hs), S_XS - 3, C_TXT if hs > 0 else C_MUT, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 1.0)
+			if hv:
+				tip = "Heimkehr-Schriftrolle - sofort nach Hause (auch Taste Z)"
+		draw_rect(r, Color(col.r, col.g, col.b, 0.8) if hv else Color(1.0, 0.82, 0.5, 0.28), false, 1.0)
+		_text(Vector2(r.position.x + 2.0, r.position.y + 6.5), key, S_XS - 3, Color(1, 1, 1, 0.7))
+	if game.shield_t > 0.0:
+		_text(Vector2(panel.position.x, panel.position.y - 3.0), "Schutz %ds" % ceili(game.shield_t), S_XS - 1, C_GOOD)
+	_text(Vector2(panel.end.x - 120.0, panel.position.y - 3.0), "Tab: Werkzeuge", S_XS - 2, Color(1, 1, 1, 0.45), HORIZONTAL_ALIGNMENT_RIGHT, 120.0)
+	if tip != "":
+		var tw := _tw(tip, S_XS) + 12.0
+		var tr := Rect2(clampf(VW * 0.5 - tw * 0.5, 4.0, VW - tw - 4.0), panel.position.y - 18.0, tw, 13.0)
+		_fpanel(tr)
+		_text(Vector2(tr.position.x, tr.position.y + 9.5), tip, S_XS, C_TXT, HORIZONTAL_ALIGNMENT_CENTER, tw)
 
 
-## Menü-Seite "Klasse": vier Klassen nebeneinander, Fertigkeiten darunter
+## ---------------------------------------------------------------- Menü-Seite "Klasse": Fertigkeiten, Punkte, Skillkarten
+var klasse_sel := 0
+var klasse_switch := false
+
+
 func _draw_klasse() -> void:
 	var kl = game.klassen
 	_tabbar("klasse")
 	var r := Rect2(18, 32, 604, 314)
-	var sub := "Ab Heldenstufe %d · erste Wahl kostenlos, Wechsel %d Münzen" % [kl.UNLOCK, kl.SWITCH_COST]
-	_shell(r, "Klasse", sub, "rpg_swords")
+	if kl.cls == "" or klasse_switch:
+		_shell(r, "Klasse wählen", "Ab Heldenstufe %d · erste Wahl kostenlos, Wechsel %d Münzen (setzt Punkte zurück)" % [kl.UNLOCK, kl.SWITCH_COST], "rpg_swords")
+		_draw_class_choice(r, kl)
+		return
+	var col: Color = kl.ccol()
+	_shell(r, kl.cname(), "Fertigkeitspunkte frei: %d von %d  ·  Skillkarten: %d" % [kl.sp_free(), kl.sp_total(), kl.card_total()], str(kl.CLASSES[kl.cls][2]))
+	var top := r.position.y + 50.0
+	var list: Array = kl.skills()
+	klasse_sel = clampi(klasse_sel, 0, list.size() - 1)
+	# Raster 4 x 3
+	var gx := r.position.x + 12.0
+	var tw := 70.0
+	var th := 60.0
+	for i in list.size():
+		var s: Dictionary = list[i]
+		var id := str(s["id"])
+		var tr := Rect2(gx + float(i % 4) * (tw + 5.0), top + float(i / 4) * (th + 5.0), tw, th)
+		_hit(tr, "kskill", i)
+		var hv := _is_hover("kskill", i)
+		var sel := i == klasse_sel
+		var lvl: int = kl.lv(id)
+		var locked: bool = int(game.hero.level) < int(s["req"])
+		_fpanel(tr, Color(col.r, col.g, col.b, 0.9) if sel else Color(1.0, 0.82, 0.5, 0.42 if hv else 0.18), Color(0.07, 0.055, 0.1, 0.9) if not sel else Color(0.12, 0.09, 0.16, 0.95))
+		_skill_icon(Rect2(tr.position.x + tw * 0.5 - 11.0, tr.position.y + 5.0, 22, 22), s, col, lvl == 0)
+		_text(Vector2(tr.position.x, tr.position.y + 37.0), str(s["n"]), S_XS - 1, C_TXT if lvl > 0 else UI_DIM, HORIZONTAL_ALIGNMENT_CENTER, tw)
+		var ls := ("ab Stufe %d" % int(s["req"])) if locked else ("Stufe %d/%d" % [lvl, kl.MAX_SLV])
+		_text(Vector2(tr.position.x, tr.position.y + 48.0), ls, S_XS - 2, C_BAD.lerp(C_TXT, 0.4) if locked else (UI_GOLD if lvl > 0 else C_MUT), HORIZONTAL_ALIGNMENT_CENTER, tw)
+		# Stufen-Balken
+		draw_rect(Rect2(tr.position.x + 6, tr.end.y - 5, tw - 12, 2), Color(0, 0, 0, 0.5))
+		draw_rect(Rect2(tr.position.x + 6, tr.end.y - 5, (tw - 12) * float(lvl) / float(kl.MAX_SLV), 2), col)
+		if kl.can_learn(id) == "":
+			draw_circle(tr.position + Vector2(tw - 7, 7), 3.0, C_GOOD)
+		if kl.card_eq.has(id):
+			_text(Vector2(tr.position.x + 3, tr.position.y + 10), "+%d" % int(kl.card_eq[id]), S_XS - 2, Color(1, 0.85, 0.4))
+	# rechte Seite: gewählte Fertigkeit
+	var dx := gx + 4.0 * (tw + 5.0) + 6.0
+	var dr := Rect2(dx, top, r.end.x - dx - 12.0, 3.0 * (th + 5.0) - 5.0)
+	_fpanel(dr, Color(col.r, col.g, col.b, 0.45))
+	var s2: Dictionary = list[klasse_sel]
+	var id2 := str(s2["id"])
+	var lv2: int = kl.lv(id2)
+	_skill_icon(Rect2(dr.position.x + 8, dr.position.y + 8, 26, 26), s2, col, lv2 == 0)
+	_text(Vector2(dr.position.x + 40, dr.position.y + 18), str(s2["n"]), S_SM + 1, col.lerp(Color(1, 1, 1), 0.3))
+	var kname: String = {"cone": "Nahkampf", "aoe": "Flächenangriff", "proj": "Geschoss", "zone": "Zielgebiet", "buff": "Verstärkung",
+		"dash": "Sturmangriff", "chain": "Kette", "heal": "Heilung", "party": "Gruppe", "pas": "Passiv"}.get(str(s2["k"]), "")
+	_text(Vector2(dr.position.x + 40, dr.position.y + 30), "%s  ·  Stufe %d/%d" % [kname, lv2, kl.MAX_SLV], S_XS, C_MUT)
+	var y := dr.position.y + 46.0
+	for ln in _wrap(str(s2["d"]), dr.size.x - 16.0, S_XS):
+		_text(Vector2(dr.position.x + 8, y), str(ln), S_XS, C_TXT)
+		y += 10.0
+	y += 2.0
+	if str(s2["k"]) != "pas":
+		var cur := lv2 if lv2 > 0 else 1
+		var parts: Array = []
+		if s2.has("m"):
+			var mnow: float = float(s2["m"]) * (1.0 + 0.07 * float(cur - 1)) * (1.0 + kl.card_bonus(id2)) * (1.0 + kl.pas("dmg"))
+			parts.append("Schaden %d %%" % int(mnow * 100.0))
+		if s2.has("heal"):
+			parts.append("Heilung %d" % int(float(s2["heal"]) * (1.0 + 0.08 * float(cur - 1))))
+		parts.append("%d Mana" % int(float(s2["mana"]) * (1.0 + 0.04 * float(cur - 1))))
+		parts.append("%.1f s" % (float(s2["cd"]) * maxf(0.4, 1.0 - 0.015 * float(cur - 1) - kl.pas("cdr"))))
+		_text(Vector2(dr.position.x + 8, y + 8), "  ·  ".join(parts), S_XS - 1, Color("9fc4ff"))
+		y += 14.0
+	else:
+		_text(Vector2(dr.position.x + 8, y + 8), "Jetzt: %s" % _pas_text(s2, lv2), S_XS - 1, Color("9fc4ff"))
+		y += 14.0
+	# Lernen
+	var why: String = kl.can_learn(id2)
+	var nreq: int = kl.req_for(id2, lv2 + 1)
+	var lab := "Lernen (1 Punkt)" if lv2 == 0 else "Stufe %d (1 Punkt)" % (lv2 + 1)
+	if lv2 >= kl.MAX_SLV:
+		lab = "Höchste Stufe"
+	_fbtn(Rect2(dr.position.x + 8, y + 2, 112, 16), lab, "klearn", klasse_sel, why == "", why == "")
+	if why != "" and lv2 < kl.MAX_SLV:
+		_text(Vector2(dr.position.x + 126, y + 13), why if why != "Keine Fertigkeitspunkte" else "keine Punkte frei (ab Stufe %d)" % nreq, S_XS - 1, C_MUT)
+	y += 24.0
+	# Leiste belegen
+	if str(s2["k"]) != "pas" and lv2 > 0:
+		_text(Vector2(dr.position.x + 8, y + 9), "Auf Leiste:", S_XS - 1, C_MUT)
+		for b in kl.BAR_N:
+			var br := Rect2(dr.position.x + 62 + b * 21.0, y, 18, 18)
+			_hit(br, "kbar", b)
+			var bid := str(kl.bar[b])
+			draw_rect(br, Color(0.03, 0.025, 0.05, 0.9))
+			if bid != "":
+				draw_texture_rect(_u3(str(kl.sk(bid)["ic"])), br.grow(-2.0), false, Color(1, 1, 1, 1.0 if bid == id2 else 0.5))
+			draw_rect(br, Color(col.r, col.g, col.b, 0.9) if bid == id2 or _is_hover("kbar", b) else Color(1, 0.82, 0.5, 0.25), false, 1.0)
+			_text(Vector2(br.position.x + 1, br.position.y + 6), str(b + 2), S_XS - 3, Color(1, 1, 1, 0.65))
+		y += 24.0
+	# Skillkarten
+	draw_line(Vector2(dr.position.x + 8, y), Vector2(dr.end.x - 8, y), Color(1, 0.82, 0.5, 0.18), 1.0)
+	y += 4.0
+	var eq := int(kl.card_eq.get(id2, -1))
+	_text(Vector2(dr.position.x + 8, y + 9), "Skillkarte: " + ("+%d eingesetzt (+%d %% Wirkung)" % [eq, int(kl.card_bonus(id2) * 100.0)] if eq >= 0 else "keine eingesetzt"), S_XS - 1, Color(1, 0.85, 0.4) if eq >= 0 else C_MUT)
+	if eq >= 0:
+		_fbtn(Rect2(dr.end.x - 56, y, 48, 13), "Abnehmen", "kcoff", klasse_sel)
+	y += 16.0
+	var shown := 0
+	for plus in range(kl.CARD_MAX, -1, -1):
+		var n: int = kl.card_n(id2, plus)
+		if n <= 0:
+			continue
+		if shown >= 4:
+			break
+		var cy := y + float(shown) * 17.0
+		_draw_card_mini(Rect2(dr.position.x + 8, cy, 12, 15), plus, col)
+		_text(Vector2(dr.position.x + 24, cy + 11), "+%d  x%d" % [plus, n], S_XS - 1, C_TXT)
+		_fbtn(Rect2(dr.position.x + 74, cy + 1, 54, 13), "Einsetzen", "kceq", plus, true)
+		_fbtn(Rect2(dr.position.x + 132, cy + 1, 68, 13), "2 -> +%d" % (plus + 1), "kcmb", plus, n >= 2 and plus < kl.CARD_MAX)
+		shown += 1
+	if shown == 0:
+		_text(Vector2(dr.position.x + 8, y + 9), "Karten fallen bei Monstern (Elite und Bosse öfter).", S_XS - 2, UI_DIM)
+	# unten: Vergessenstrank, Klasse wechseln
+	var by := r.end.y - 22.0
+	_fbtn(Rect2(r.position.x + 12, by, 150, 15), "Vergessenstrank (%d Münzen)" % kl.reset_cost(), "kreset", 0)
+	_fbtn(Rect2(r.position.x + 168, by, 100, 15), "Klasse wechseln", "kswitch", 0)
+	_text(Vector2(r.position.x + 276, by + 11), "1 Angriff · 2-7 Fertigkeiten · 8/9 Tränke · 0 Heimkehr · Tab Leiste · Leertaste Rolle", S_XS - 2, UI_DIM)
+
+
+func _pas_text(s: Dictionary, lvl: int) -> String:
+	var v := float(s["per"]) * float(lvl)
+	match str(s["pas"]):
+		"armor":
+			return "+%d Rüstung" % int(v)
+		"mana":
+			return "+%d Mana" % int(v)
+		"regen":
+			return "alle %.1f s +1 Leben" % maxf(2.5, 12.0 - v) if lvl > 0 else "-"
+	return "+%.1f %%" % (v * 100.0)
+
+
+func _draw_card_mini(r: Rect2, plus: int, col: Color) -> void:
+	var gold := Color(1.0, 0.82, 0.4).lerp(Color(1, 1, 1), float(plus) / 20.0)
+	draw_rect(r, Color(0.1, 0.07, 0.14))
+	draw_rect(r, gold if plus > 0 else Color(col.r, col.g, col.b, 0.8), false, 1.0)
+	draw_rect(Rect2(r.position + Vector2(2, 3), r.size - Vector2(4, 6)), Color(col.r, col.g, col.b, 0.3 + 0.05 * float(plus)))
+
+
+func _draw_class_choice(r: Rect2, kl) -> void:
 	var top := r.position.y + 50.0
 	var cw := (r.size.x - 24.0 - 3.0 * 8.0) / 4.0
 	for i in kl.ORDER.size():
@@ -4090,38 +4350,28 @@ func _draw_klasse() -> void:
 		var on: bool = kl.cls == id
 		_hit(cr, "klasse", i)
 		var hv := _is_hover("klasse", i)
-		_card(cr, "", on or hv)
-		if on:
-			_rim_rr(cr.grow(1.0), 8.0, Color(col.r, col.g, col.b, 0.6 + 0.3 * sin(_t * 4.0)))
-		draw_circle(Vector2(cr.get_center().x, cr.position.y + 24.0), 17.0, Color(col.r, col.g, col.b, 0.25))
-		draw_arc(Vector2(cr.get_center().x, cr.position.y + 24.0), 17.0, 0.0, TAU, 32, col, 1.5, true)
-		draw_texture_rect(_u3(str(c[2])), Rect2(cr.get_center().x - 11.0, cr.position.y + 13.0, 22, 22), false)
-		_text(Vector2(cr.position.x, cr.position.y + 54.0), str(c[0]), S_MD, col, HORIZONTAL_ALIGNMENT_CENTER, cr.size.x)
-		var y := cr.position.y + 66.0
+		_fpanel(cr, Color(col.r, col.g, col.b, 0.9 if on or hv else 0.35))
+		draw_arc(Vector2(cr.get_center().x, cr.position.y + 22.0), 15.0, 0.0, TAU, 32, col, 1.0, true)
+		draw_texture_rect(_u3(str(c[2])), Rect2(cr.get_center().x - 10.0, cr.position.y + 12.0, 20, 20), false)
+		_text(Vector2(cr.position.x, cr.position.y + 50.0), str(c[0]), S_MD, col, HORIZONTAL_ALIGNMENT_CENTER, cr.size.x)
+		var y := cr.position.y + 62.0
 		for ln in _wrap(str(c[3]), cr.size.x - 12.0, S_XS):
 			_text(Vector2(cr.position.x + 6, y), str(ln), S_XS, C_TXT, HORIZONTAL_ALIGNMENT_CENTER, cr.size.x - 12.0)
 			y += 9.0
-		y += 2.0
-		for ln in _wrap(str(c[4]), cr.size.x - 12.0, S_XS - 1):
-			_text(Vector2(cr.position.x + 6, y), str(ln), S_XS - 1, UI_GOLD, HORIZONTAL_ALIGNMENT_CENTER, cr.size.x - 12.0)
-			y += 8.0
-		y += 4.0
+		y += 5.0
 		var sk: Array = kl.SKILLS[id]
 		for j in sk.size():
-			var s: Array = sk[j]
-			var sr := Rect2(cr.position.x + 5.0, y, cr.size.x - 10.0, 39.0)
-			_grad_rr(sr, 4.0, Color(0, 0, 0, 0.25), Color(0, 0, 0, 0.15))
-			draw_texture_rect(_u3(str(s[1])), Rect2(sr.position + Vector2(3, 3), Vector2(13, 13)), false)
-			_text(Vector2(sr.position.x + 19, sr.position.y + 11.0), str(s[0]), S_XS, Color(1, 1, 1, 0.95))
-			_text(Vector2(sr.end.x - 14, sr.position.y + 11.0), str(kl.KEYS[j]), S_XS, UI_GOLD)
-			var ly := sr.position.y + 20.0
-			for ln2 in _wrap(str(s[4]), sr.size.x - 6.0, S_XS - 1).slice(0, 2):
-				_text(Vector2(sr.position.x + 3, ly), str(ln2), S_XS - 1, C_TXT)
-				ly += 8.0
-			_text(Vector2(sr.position.x + 3, sr.end.y - 2.0), "%d Mana · %s s" % [int(s[2]), str(s[3])], S_XS - 1, Color("9fc4ff"))
-			y += 42.0
+			var s: Dictionary = sk[j]
+			if str(s["k"]) == "pas":
+				continue
+			draw_texture_rect(_u3(str(s["ic"])), Rect2(cr.position.x + 8, y - 1, 9, 9), false)
+			_text(Vector2(cr.position.x + 20, y + 6.5), str(s["n"]), S_XS - 1, C_TXT)
+			_text(Vector2(cr.end.x - 30, y + 6.5), "Lv%d" % int(s["req"]), S_XS - 2, C_MUT, HORIZONTAL_ALIGNMENT_RIGHT, 24.0)
+			y += 11.0
 		var bl := "Gewählt" if on else ("Wählen" if kl.can_choose() else "ab Stufe %d" % kl.UNLOCK)
-		_btn2(Rect2(cr.position.x + 10.0, cr.end.y - 24.0, cr.size.x - 20.0, 18.0), bl, not on and kl.can_choose(), "klasse", i, kl.can_choose())
+		_fbtn(Rect2(cr.position.x + 10.0, cr.end.y - 22.0, cr.size.x - 20.0, 15.0), bl, "klasse", i, kl.can_choose() and not on, not on and kl.can_choose())
+	if kl.cls != "":
+		_fbtn(Rect2(r.end.x - 80, r.position.y + 34, 66, 13), "Zurück", "kswitch", 0)
 
 
 ## Kette in der Wildnis: Siege kurz hintereinander, mit ablaufendem Balken

@@ -104,11 +104,14 @@ var flash := 0.0
 
 func setup(game) -> void:
 	g = game
+	cv = game
 	_init_noise()
 
 
 func _init_noise() -> void:
 	_camp_cache.clear()
+	_poi_cache.clear()
+	_fire_cache.clear()
 	n_elev.seed = seed_v
 	n_elev.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	n_elev.frequency = 0.018
@@ -459,7 +462,15 @@ func _chunk(ck: Vector2i) -> Dictionary:
 					continue
 				ob["ripe"] = int(g.day) - int(st) >= 3
 			objs.append(ob)
-	var c := {"tiles": tiles, "objs": objs}
+	# Schneller Zugriff für die Kollision: Objekte nach Kachel
+	var sidx := {}
+	for ob2 in objs:
+		if str(ob2["k"]) != "":
+			var otl := tile_of(ob2["p"])
+			if not sidx.has(otl):
+				sidx[otl] = []
+			(sidx[otl] as Array).append(ob2)
+	var c := {"tiles": tiles, "objs": objs, "sidx": sidx}
 	chunks[ck] = c
 	if not explored.has(key):
 		explored[key] = true
@@ -512,13 +523,17 @@ func blocked(p: Vector2) -> bool:
 	var gp := gate_pos()
 	if absf(p.y - gp.y) < 5.0 and absf(absf(p.x - gp.x) - 22.0) < 5.0:
 		return true
-	for ob in _objs_near(p, 1):
-		if ob["k"] == "" or not SOLID_K.has(str(ob["k"])):
-			continue
-		var op: Vector2 = ob["p"]
-		var rr := 7.0 if TREES.has(str(ob["k"])) or ob["k"] == "boulder" else 5.0
-		if absf(p.x - op.x) < rr and absf(p.y - op.y) < 4.0:
-			return true
+	for oy in range(t.y - 1, t.y + 2):
+		for ox in range(t.x - 1, t.x + 2):
+			var sc := _chunk(Vector2i(floori(float(ox) / CS), floori(float(oy) / CS)))
+			var lst: Array = (sc["sidx"] as Dictionary).get(Vector2i(ox, oy), [])
+			for ob in lst:
+				if ob["k"] == "" or not SOLID_K.has(str(ob["k"])):
+					continue
+				var op: Vector2 = ob["p"]
+				var rr := 7.0 if TREES.has(str(ob["k"])) or ob["k"] == "boulder" else 5.0
+				if absf(p.x - op.x) < rr and absf(p.y - op.y) < 4.0:
+					return true
 	for poi in _pois_near(p):
 		if poi["t"] == "cave" and absf(p.x - poi["p"].x) < 16.0 and p.y < poi["p"].y + 2.0 and p.y > poi["p"].y - 10.0:
 			return true
@@ -544,11 +559,20 @@ func _objs_near(p: Vector2, rad: int) -> Array:
 	return out
 
 
+var _fire_cache := {}
+
+
 func _fires_near(p: Vector2, rad: int) -> Array:
 	var t := tile_of(p)
 	var rx := floori(float(t.x) / RS)
 	var ry := floori(float(t.y) / RS)
+	var fk := Vector3i(rx, ry, rad)
+	if _fire_cache.has(fk):
+		return _fire_cache[fk]
+	if _fire_cache.size() > 64:
+		_fire_cache.clear()
 	var out: Array = []
+	_fire_cache[fk] = out
 	for dy in range(-rad, rad + 1):
 		for dx in range(-rad, rad + 1):
 			var ft := fire_tile(rx + dx, ry + dy)
@@ -631,7 +655,7 @@ func update(delta: float) -> void:
 			_last_build = Vector2i(999999, 999999)
 		return
 	# Maustaste halten: weiterhacken/-schlagen
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not g.menu_open and g.dlg.is_empty() and g.act_anim == "":
+	if not g.combat_bar and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not g.menu_open and g.dlg.is_empty() and g.act_anim == "":
 		hold_t += delta
 		if hold_t > 0.3:
 			var tid: String = g._tool_id(g.selected) if g.selected < g.TOOLS.size() else ""
@@ -659,12 +683,29 @@ func leave() -> void:
 
 
 func _aim_point() -> Vector2:
+	if g.aim_override != Vector2.INF:
+		var od: Vector2 = g.aim_override - g.player
+		return g.player + od.normalized() * minf(od.length(), 22.0) if od.length() > 1.0 else g.aim_override
 	if g.aim_mouse and not g.pad_mode:
 		var mp: Vector2 = g.get_global_mouse_position()
 		var d: Vector2 = mp - g.player
 		if d.length() > 2.0:
 			return g.player + d.normalized() * minf(d.length(), 22.0)
 	return g.player + (g.face as Vector2) * 14.0 + Vector2(0, -4)
+
+
+## Objekt (Baum, Stein, Busch, Kiste ...) unter dem Mauszeiger
+func obj_at(p: Vector2, rad: float) -> Dictionary:
+	var best: Dictionary = {}
+	var bd := rad
+	for ob in _objs_near(p, 1):
+		if ob["k"] == "" or ob["k"] == "flower":
+			continue
+		var d: float = ((ob["p"] as Vector2) + Vector2(0, -6)).distance_to(p)
+		if d < bd:
+			bd = d
+			best = ob
+	return best
 
 
 func _target() -> Dictionary:
@@ -1017,11 +1058,17 @@ func _gt(n: String) -> Texture2D:
 	return _gtex[n]
 
 
-func draw(view: Rect2) -> void:
-	var gx0 := floori((view.position.x - ORIGIN.x) / T) - 1
-	var gy0 := floori((view.position.y - ORIGIN.y) / T) - 1
-	var gx1 := floori((view.end.x - ORIGIN.x) / T) + 1
-	var gy1 := floori((view.end.y - ORIGIN.y) / T) + 1
+## Boden wird in Stücken (Chunks) einmal gezeichnet und zwischengespeichert (ground_cache.gd) -> flüssiges Laufen
+var cv: CanvasItem
+var ground_ver := 0
+
+
+func draw_chunk_over(c: CanvasItem, gx0: int, gy0: int, gx1: int, gy1: int) -> void:
+	g.draw_ground_macro_on(c, Rect2(ORIGIN + Vector2(gx0 * T, gy0 * T), Vector2((gx1 - gx0 + 1) * T, (gy1 - gy0 + 1) * T)))
+
+
+func draw_ground_chunk(c: CanvasItem, gx0: int, gy0: int, gx1: int, gy1: int) -> void:
+	cv = c
 	var sn: int = g.season
 	var gm: Color = g.GRASS_MODS[sn]
 	for ty in range(gy0, gy1 + 1):
@@ -1033,10 +1080,10 @@ func draw(view: Rect2) -> void:
 				continue   # Wasser zeichnet water_fx dahinter
 			match k:
 				SA:
-					g.draw_texture_rect_region(_gt("shore"), Rect2(pos, Vector2(T, T)), Rect2(float(posmod(tx, 6)) * 16.0, float(posmod(ty, 6)) * 16.0, 16, 16),
+					cv.draw_texture_rect_region(_gt("shore"), Rect2(pos, Vector2(T, T)), Rect2(float(posmod(tx, 6)) * 16.0, float(posmod(ty, 6)) * 16.0, 16, 16),
 							Color(1, 1, 1) if sn != 3 else Color(0.95, 0.97, 1.03))
 				ST:
-					g.draw_texture_rect_region(_gt("graveyard"), Rect2(pos, Vector2(T, T)), Rect2(float(posmod(tx, 6)) * 16.0, float(posmod(ty, 6)) * 16.0, 16, 16),
+					cv.draw_texture_rect_region(_gt("graveyard"), Rect2(pos, Vector2(T, T)), Rect2(float(posmod(tx, 6)) * 16.0, float(posmod(ty, 6)) * 16.0, 16, 16),
 							Color(1.15, 1.1, 1.0))
 				SN:
 					_draw_snow_tile(pos, tx, ty, h)
@@ -1044,18 +1091,18 @@ func draw(view: Rect2) -> void:
 					_draw_ice_tile(pos, tx, ty, h)
 				AU:
 					var gca: Vector2i = g.GRASS_PLAIN[h % 4]
-					g.draw_texture_rect_region(g.TEX_TILESET, Rect2(pos, Vector2(T, T)), Rect2(gca.x, gca.y, 16, 16), Color(0.98, 0.74, 0.42))
+					cv.draw_texture_rect_region(g.TEX_TILESET, Rect2(pos, Vector2(T, T)), Rect2(gca.x, gca.y, 16, 16), Color(0.98, 0.74, 0.42))
 					for li in 2 + h % 3:
 						var lh := _h(tx * 3 + li, ty, 31)
 						var lc: Color = [Color(0.92, 0.45, 0.15), Color(0.8, 0.25, 0.12), Color(0.95, 0.7, 0.2), Color(0.62, 0.32, 0.12)][lh % 4]
-						g.draw_rect(Rect2(pos + Vector2(1 + lh % 13, 1 + (lh >> 5) % 13), Vector2(2 + (lh >> 9) % 2, 1 + (lh >> 11) % 2)), lc)
+						cv.draw_rect(Rect2(pos + Vector2(1 + lh % 13, 1 + (lh >> 5) % 13), Vector2(2 + (lh >> 9) % 2, 1 + (lh >> 11) % 2)), lc)
 				MU:
 					var gcm: Vector2i = g.GRASS_PLAIN[h % 4]
-					g.draw_texture_rect_region(g.TEX_TILESET, Rect2(pos, Vector2(T, T)), Rect2(gcm.x, gcm.y, 16, 16), Color(0.6, 0.5, 0.72))
+					cv.draw_texture_rect_region(g.TEX_TILESET, Rect2(pos, Vector2(T, T)), Rect2(gcm.x, gcm.y, 16, 16), Color(0.6, 0.5, 0.72))
 					if h % 4 == 0:
-						var night_a := 0.35 + 0.5 * _night_amt()
-						g.draw_rect(Rect2(pos + Vector2(2 + h % 11, 3 + (h >> 4) % 10), Vector2(1, 1)), Color(0.5, 1.0, 0.95, night_a))
-						g.draw_rect(Rect2(pos + Vector2(9 - h % 5, 9 + (h >> 6) % 5), Vector2(1, 1)), Color(1.0, 0.6, 1.0, night_a))
+						var night_a := 0.6
+						cv.draw_rect(Rect2(pos + Vector2(2 + h % 11, 3 + (h >> 4) % 10), Vector2(1, 1)), Color(0.5, 1.0, 0.95, night_a))
+						cv.draw_rect(Rect2(pos + Vector2(9 - h % 5, 9 + (h >> 6) % 5), Vector2(1, 1)), Color(1.0, 0.6, 1.0, night_a))
 				_:
 					var gc: Vector2i = g.GRASS_PLAIN[h % 4] if h % 10 < 7 else g.GRASS_DECO[h % 4]
 					var mod := gm
@@ -1065,36 +1112,39 @@ func draw(view: Rect2) -> void:
 						mod = gm * Color(0.7, 0.8, 0.65)
 					elif k == ME:
 						mod = gm * Color(1.06, 1.04, 0.9)
-					g.draw_texture_rect_region(g.TEX_TILESET, Rect2(pos, Vector2(T, T)), Rect2(gc.x, gc.y, 16, 16), mod)
+					cv.draw_texture_rect_region(g.TEX_TILESET, Rect2(pos, Vector2(T, T)), Rect2(gc.x, gc.y, 16, 16), mod)
 					if k == ME and sn != 3 and h % 3 == 0:
 						var fc: Color = [Color(1, 0.85, 0.3), Color(1, 0.5, 0.6), Color(0.75, 0.6, 1.0), Color(1, 1, 1)][h % 4]
-						g.draw_rect(Rect2(pos + Vector2(2 + h % 11, 3 + (h >> 4) % 10), Vector2(2, 2)), fc)
+						cv.draw_rect(Rect2(pos + Vector2(2 + h % 11, 3 + (h >> 4) % 10), Vector2(2, 2)), fc)
 					if k == SW and h % 5 == 0:
-						g.draw_set_transform(pos + Vector2(8, 9), 0.0, Vector2(1.0, 0.45))
-						g.draw_circle(Vector2.ZERO, 5.0, Color(0.25, 0.4, 0.45, 0.65))
-						g.draw_set_transform(Vector2.ZERO)
+						cv.draw_set_transform(pos + Vector2(8, 9), 0.0, Vector2(1.0, 0.45))
+						cv.draw_circle(Vector2.ZERO, 5.0, Color(0.25, 0.4, 0.45, 0.65))
+						cv.draw_set_transform(Vector2.ZERO)
 			if k != SN and k != WA:
 				if kind_at(tx, ty - 1) == SN:
-					g.draw_rect(Rect2(pos.x, pos.y, T, 3), Color(0.93, 0.95, 1.0, 0.8))
-					g.draw_rect(Rect2(pos.x + (h % 5) * 2, pos.y + 3, 5, 1), Color(0.93, 0.95, 1.0, 0.6))
+					cv.draw_rect(Rect2(pos.x, pos.y, T, 3), Color(0.93, 0.95, 1.0, 0.8))
+					cv.draw_rect(Rect2(pos.x + (h % 5) * 2, pos.y + 3, 5, 1), Color(0.93, 0.95, 1.0, 0.6))
 				if kind_at(tx - 1, ty) == SN:
-					g.draw_rect(Rect2(pos.x, pos.y, 2, T), Color(0.93, 0.95, 1.0, 0.7))
+					cv.draw_rect(Rect2(pos.x, pos.y, 2, T), Color(0.93, 0.95, 1.0, 0.7))
 				if kind_at(tx + 1, ty) == SN:
-					g.draw_rect(Rect2(pos.x + T - 2, pos.y, 2, T), Color(0.93, 0.95, 1.0, 0.7))
+					cv.draw_rect(Rect2(pos.x + T - 2, pos.y, 2, T), Color(0.93, 0.95, 1.0, 0.7))
 				if kind_at(tx, ty + 1) == SN:
-					g.draw_rect(Rect2(pos.x, pos.y + T - 2, T, 2), Color(0.93, 0.95, 1.0, 0.7))
+					cv.draw_rect(Rect2(pos.x, pos.y + T - 2, T, 2), Color(0.93, 0.95, 1.0, 0.7))
 			# Ufer: nasser Rand neben Wasser
 			if kind_at(tx, ty - 1) == WA:
-				g.draw_rect(Rect2(pos.x, pos.y, T, 2), Color(0.9, 0.97, 1.0, 0.5 + 0.2 * sin(g.anim_t * 2.0 + tx)))
+				cv.draw_rect(Rect2(pos.x, pos.y, T, 2), Color(0.9, 0.97, 1.0, 0.6))
 			if kind_at(tx, ty + 1) == WA:
-				g.draw_rect(Rect2(pos.x, pos.y + T - 2, T, 2), Color(0.2, 0.3, 0.2, 0.35))
-	g._draw_ground_macro(view)
+				cv.draw_rect(Rect2(pos.x, pos.y + T - 2, T, 2), Color(0.2, 0.3, 0.2, 0.35))
 	# Böden aus dem Baumodus
 	for ty in range(gy0, gy1 + 1):
 		for tx in range(gx0, gx1 + 1):
 			var bk: Dictionary = blocks.get("%d,%d" % [tx, ty], {})
 			if bk.has("f"):
 				_draw_floor(str(bk["f"]), ORIGIN + Vector2(tx * T, ty * T), tx, ty)
+	cv = g
+
+
+func draw(view: Rect2) -> void:
 	# Weg vom Tor nach unten
 	for k in 8:
 		var pp := ORIGIN + Vector2(SPAWN.x * T, (SPAWN.y + k - 1) * T)
@@ -1314,6 +1364,7 @@ func load_from(d: Dictionary) -> void:
 	var bl: Dictionary = d.get("blocks", {})
 	for bk in bl.keys():
 		blocks[str(bk)] = bl[bk]
+	ground_ver += 1
 	found_bio = {}
 	for bk2 in d.get("bio", []):
 		found_bio[str(bk2)] = true
@@ -1328,11 +1379,20 @@ func load_from(d: Dictionary) -> void:
 
 # ---------------------------------------------------------------- Orte: Boss-Nester und Höhlen
 
+var _poi_cache := {}
+
+
 func _pois_near(p: Vector2) -> Array:
 	var t := tile_of(p)
 	var rx := floori(float(t.x) / RS)
 	var ry := floori(float(t.y) / RS)
+	var pk := Vector2i(rx, ry)
+	if _poi_cache.has(pk):
+		return _poi_cache[pk]
+	if _poi_cache.size() > 64:
+		_poi_cache.clear()
 	var out: Array = []
+	_poi_cache[pk] = out
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
 			var key := "%d,%d" % [rx + dx, ry + dy]
@@ -1776,7 +1836,7 @@ func attack(m: Dictionary) -> void:
 	g._play("chop", -4.0, 1.5)
 	var dmg: float = g.weapon_dmg(g.weapon)
 	# Krit (Waffe + Topas) und Lebensraub (Smaragd)
-	if randf() < float(g.WEAPONS[g.weapon].get("crit", 0.0)) + g.gear.crit_bonus(g.weapon):
+	if randf() < float(g.WEAPONS[g.weapon].get("crit", 0.0)) + g.gear.crit_bonus(g.weapon) + g.klassen.crit_bonus():
 		dmg *= 2.0
 		g._float_text("Kritisch!")
 	if randf() < g.gear.leech_chance(g.weapon):
@@ -1918,6 +1978,8 @@ func _kill(m: Dictionary) -> void:
 	var p: Vector2 = m["p"]
 	var kind: String = m["kind"]
 	g.fxe("kill", p, 0.7)
+	if not bool(m["peace"]):
+		g.klassen.roll_card(p, bool(m.get("elite", false)), bool(m.get("boss", false)))
 	if bool(m["peace"]):
 		var meat: int = int(MEAT.get(kind, 1))
 		g.forage["fleisch"] = int(g.forage.get("fleisch", 0)) + meat
@@ -2093,6 +2155,7 @@ func place(t: Vector2i) -> void:
 	var bk: Dictionary = blocks.get(key, {})
 	bk[str(b[4])] = str(b[0])
 	blocks[key] = bk
+	ground_ver += 1
 	g._play("stone" if int(b[3]) > 0 else "chop", -6.0, 1.3)
 	g._burst(ORIGIN + Vector2(t.x * T + 8, t.y * T + 10), "dust")
 	g.fxe("place", ORIGIN + Vector2(t.x * T + 8, t.y * T + 10))
@@ -2116,6 +2179,7 @@ func remove_block(t: Vector2i) -> void:
 			break
 	if bk.is_empty():
 		blocks.erase(key)
+		ground_ver += 1
 
 
 ## Steht der Spieler unter einem Dach? Dann werden Dächer in der Nähe durchsichtig.
@@ -2156,18 +2220,18 @@ func draw_roofs(view: Rect2) -> void:
 
 func _draw_floor(id: String, p: Vector2, tx: int, ty: int) -> void:
 	if id == "floor_w":
-		g.draw_rect(Rect2(p, Vector2(T, T)), Color(0.66, 0.46, 0.28))
+		cv.draw_rect(Rect2(p, Vector2(T, T)), Color(0.66, 0.46, 0.28))
 		for r in 4:
-			g.draw_rect(Rect2(p.x, p.y + r * 4 + 3, T, 1), Color(0.48, 0.32, 0.18))
+			cv.draw_rect(Rect2(p.x, p.y + r * 4 + 3, T, 1), Color(0.48, 0.32, 0.18))
 			var off := ((tx + r) % 2) * 8.0
-			g.draw_rect(Rect2(p.x + off, p.y + r * 4, 1, 3), Color(0.5, 0.34, 0.2))
-		g.draw_rect(Rect2(p.x + 3, p.y + 1, 4, 1), Color(0.78, 0.58, 0.36))
+			cv.draw_rect(Rect2(p.x + off, p.y + r * 4, 1, 3), Color(0.5, 0.34, 0.2))
+		cv.draw_rect(Rect2(p.x + 3, p.y + 1, 4, 1), Color(0.78, 0.58, 0.36))
 	else:
-		g.draw_rect(Rect2(p, Vector2(T, T)), Color(0.58, 0.58, 0.6))
-		g.draw_rect(Rect2(p.x, p.y + 7, T, 1), Color(0.42, 0.42, 0.46))
-		g.draw_rect(Rect2(p.x + 7 + (ty % 2) * 4, p.y, 1, 7), Color(0.42, 0.42, 0.46))
-		g.draw_rect(Rect2(p.x + 3 + (ty % 2) * 6, p.y + 8, 1, 8), Color(0.42, 0.42, 0.46))
-		g.draw_rect(Rect2(p.x + 1, p.y + 1, 5, 1), Color(0.7, 0.7, 0.72))
+		cv.draw_rect(Rect2(p, Vector2(T, T)), Color(0.58, 0.58, 0.6))
+		cv.draw_rect(Rect2(p.x, p.y + 7, T, 1), Color(0.42, 0.42, 0.46))
+		cv.draw_rect(Rect2(p.x + 7 + (ty % 2) * 4, p.y, 1, 7), Color(0.42, 0.42, 0.46))
+		cv.draw_rect(Rect2(p.x + 3 + (ty % 2) * 6, p.y + 8, 1, 8), Color(0.42, 0.42, 0.46))
+		cv.draw_rect(Rect2(p.x + 1, p.y + 1, 5, 1), Color(0.7, 0.7, 0.72))
 
 
 ## Block in 2,5D: Vorderseite plus hellere Oberseite (wirkt wie ein Minecraft-Block von schräg oben)
@@ -2266,18 +2330,18 @@ func _night_amt() -> float:
 
 func _draw_snow_tile(pos: Vector2, tx: int, ty: int, h: int) -> void:
 	var sh := 0.94 + float(h % 7) * 0.008
-	g.draw_rect(Rect2(pos, Vector2(T, T)), Color(0.86 * sh, 0.9 * sh, 0.98 * sh))
+	cv.draw_rect(Rect2(pos, Vector2(T, T)), Color(0.86 * sh, 0.9 * sh, 0.98 * sh))
 	# Schneewehen: weiche hellere und dunklere Flecken
 	var w := n_warp.get_noise_2d(tx * 3.0, ty * 3.0)
 	if w > 0.15:
-		g.draw_rect(Rect2(pos, Vector2(T, T)), Color(1, 1, 1, 0.35 * minf(1.0, (w - 0.15) * 3.0)))
+		cv.draw_rect(Rect2(pos, Vector2(T, T)), Color(1, 1, 1, 0.35 * minf(1.0, (w - 0.15) * 3.0)))
 	elif w < -0.25:
-		g.draw_rect(Rect2(pos, Vector2(T, T)), Color(0.55, 0.65, 0.85, 0.18))
+		cv.draw_rect(Rect2(pos, Vector2(T, T)), Color(0.55, 0.65, 0.85, 0.18))
 	if h % 3 == 0:
-		g.draw_rect(Rect2(pos + Vector2(3 + h % 9, 4 + (h >> 4) % 9), Vector2(3, 1)), Color(0.72, 0.78, 0.92, 0.7))
+		cv.draw_rect(Rect2(pos + Vector2(3 + h % 9, 4 + (h >> 4) % 9), Vector2(3, 1)), Color(0.72, 0.78, 0.92, 0.7))
 	if h % 5 == 1:
 		var tw := 0.5 + 0.5 * sin(g.anim_t * 3.0 + float(h % 50))
-		g.draw_rect(Rect2(pos + Vector2(2 + (h >> 3) % 12, 2 + (h >> 7) % 12), Vector2(1, 1)), Color(1, 1, 1, tw))
+		cv.draw_rect(Rect2(pos + Vector2(2 + (h >> 3) % 12, 2 + (h >> 7) % 12), Vector2(1, 1)), Color(1, 1, 1, tw))
 
 
 func _draw_bio_obj(ob: Dictionary) -> void:
@@ -2523,23 +2587,23 @@ func find_kind(kind: int, from_d: int = 60, to_d: int = 400) -> Vector2i:
 
 func _draw_ice_tile(pos: Vector2, tx: int, ty: int, h: int) -> void:
 	var deep := clampf(-n_elev.get_noise_2d(tx, ty) - 0.38, 0.0, 0.3) / 0.3
-	g.draw_rect(Rect2(pos, Vector2(T, T)), Color(0.66, 0.82, 0.94).lerp(Color(0.45, 0.66, 0.86), deep))
+	cv.draw_rect(Rect2(pos, Vector2(T, T)), Color(0.66, 0.82, 0.94).lerp(Color(0.45, 0.66, 0.86), deep))
 	# Glanzstreifen und Risse
 	var sh := fposmod(float(tx + ty) * 3.0 - g.anim_t * 6.0, 40.0)
 	if sh < 6.0:
-		g.draw_line(pos + Vector2(sh * 2.0, T), pos + Vector2(sh * 2.0 + 6.0, 0), Color(1, 1, 1, 0.25), 2.0)
+		cv.draw_line(pos + Vector2(sh * 2.0, T), pos + Vector2(sh * 2.0 + 6.0, 0), Color(1, 1, 1, 0.25), 2.0)
 	if h % 4 == 0:
 		var a := pos + Vector2(2 + h % 10, 3 + (h >> 4) % 10)
-		g.draw_line(a, a + Vector2(4, 2), Color(1, 1, 1, 0.55), 1.0)
-		g.draw_line(a + Vector2(4, 2), a + Vector2(6, 6), Color(1, 1, 1, 0.45), 1.0)
+		cv.draw_line(a, a + Vector2(4, 2), Color(1, 1, 1, 0.55), 1.0)
+		cv.draw_line(a + Vector2(4, 2), a + Vector2(6, 6), Color(1, 1, 1, 0.45), 1.0)
 	if h % 7 == 3:
-		g.draw_rect(Rect2(pos + Vector2(3 + (h >> 3) % 10, 3 + (h >> 6) % 10), Vector2(2, 1)), Color(0.9, 0.97, 1.0, 0.8))
+		cv.draw_rect(Rect2(pos + Vector2(3 + (h >> 3) % 10, 3 + (h >> 6) % 10), Vector2(2, 1)), Color(0.9, 0.97, 1.0, 0.8))
 	# Schneerand am Ufer
 	for dv in [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1)]:
 		var nk := kind_at(tx + dv.x, ty + dv.y)
 		if nk != IC and nk != WA:
 			var rr := Rect2(pos, Vector2(T, 2)) if dv.y < 0 else (Rect2(pos + Vector2(0, T - 2), Vector2(T, 2)) if dv.y > 0 else (Rect2(pos, Vector2(2, T)) if dv.x < 0 else Rect2(pos + Vector2(T - 2, 0), Vector2(2, T))))
-			g.draw_rect(rr, Color(0.95, 0.97, 1.0, 0.85))
+			cv.draw_rect(rr, Color(0.95, 0.97, 1.0, 0.85))
 
 
 

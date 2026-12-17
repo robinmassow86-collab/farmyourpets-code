@@ -622,6 +622,16 @@ var pc
 var hero
 var gear                 # Aufwerten, Sockel, Flügel, Beute-Drachen (gear.gd)
 var klassen              # Klassen und Fertigkeiten (klassen.gd)
+var combat_bar := false  # Kampfleiste (Angriff, Fertigkeiten, Tränke) statt Werkzeugleiste - Tab wechselt
+var _combat_area := false
+var move_to := Vector2.INF      # Maus-Laufen: Ziel
+var click_tgt := {}             # angeklicktes Ziel: {"k": "mob"/"obj", "o": Dictionary, "hits": int}
+var aim_override := Vector2.INF # Zielen auf ein angeklicktes Ziel statt auf die Maus
+var _mm_hold := false           # linke Maustaste wird für Maus-Laufen gehalten
+var _mm_stuck := 0.0
+var dodge_t := 0.0
+var dodge_dir := Vector2.ZERO
+var dodge_cd := 0.0
 var vlt                        # Lagertruhe im Haus
 var gadgets := {}              # Arbeitsgeräte: id -> Stufe
 var shrooms := {}              # Pilz-Sammelalbum: id -> gefundene Anzahl
@@ -753,6 +763,8 @@ var edit_page := 0
 var seasonal
 var flashes: Array = []
 var water_fx: Node2D
+var gcache: Node2D       # Boden-Zwischenspeicher (flüssiges Laufen)
+var cv: CanvasItem       # Zeichenfläche für Boden-Funktionen (self oder ein Boden-Stück)
 var whirl_area := "farm"
 var whirl_day := -1
 ## Meteorit: fällt manchmal nachts auf den Hof und öffnet ein Portal zur Alien-Raumstation
@@ -885,6 +897,10 @@ func _ready() -> void:
 	water_fx = preload("res://scripts/water_fx.gd").new()
 	water_fx.setup(self)
 	add_child(water_fx)
+	cv = self
+	gcache = preload("res://scripts/ground_cache.gd").new()
+	gcache.setup(self)
+	add_child(gcache)
 	var holo := preload("res://scripts/holo_fx.gd").new()
 	holo.setup(self)
 	add_child(holo)
@@ -1648,7 +1664,39 @@ func ui_click(h: Dictionary) -> void:
 				fxe("hatch", player)
 				_save_game()
 		"klasse":
-			klassen.choose(str(klassen.ORDER[i]))
+			if klassen.choose(str(klassen.ORDER[i])):
+				hud.klasse_switch = false
+				hud.klasse_sel = 0
+		"kswitch":
+			hud.klasse_switch = not hud.klasse_switch
+			_play("select", -8.0)
+		"kskill":
+			hud.klasse_sel = i
+			_play("select", -12.0)
+		"klearn":
+			klassen.learn(str(klassen.skills()[i]["id"]))
+		"kbar":
+			klassen.set_bar(i, str(klassen.skills()[hud.klasse_sel]["id"]))
+			_play("select", -6.0, 1.2)
+		"kceq":
+			klassen.equip_card(str(klassen.skills()[hud.klasse_sel]["id"]), i)
+		"kcmb":
+			klassen.combine(str(klassen.skills()[hud.klasse_sel]["id"]), i)
+		"kcoff":
+			klassen.unequip_card(str(klassen.skills()[hud.klasse_sel]["id"]))
+		"kreset":
+			klassen.reset_skills()
+		"cbar":
+			if i == 0:
+				basic_attack()
+			elif i <= 6:
+				klassen.use_slot(i - 1)
+			elif i == 7:
+				drink("heil")
+			elif i == 8:
+				drink("energie")
+			else:
+				use_home_scroll()
 		"cwing":
 			var wid: String = gear.WING_ORDER[i]
 			if gear.wings_owned.has(wid):
@@ -1792,8 +1840,10 @@ func _on_key(key: int) -> void:
 			return
 		if key == KEY_ESCAPE:
 			_open_menu("main")
-		elif key == KEY_I or key == KEY_TAB:
+		elif key == KEY_I:
 			_open_menu("inventory")
+		elif key == KEY_TAB:
+			toggle_bar()
 		elif key == KEY_G:
 			_open_menu("guide")
 		elif key == KEY_C:
@@ -1802,7 +1852,10 @@ func _on_key(key: int) -> void:
 			aim_mouse = false
 			_interact()
 		elif key == KEY_SPACE:
-			jump()
+			if dun or area == "wild":
+				dodge()
+			else:
+				jump()
 		elif key == KEY_V:
 			gesture()
 		elif key == KEY_M:
@@ -1825,21 +1878,23 @@ func _on_key(key: int) -> void:
 			drink("schutz")
 		elif key == KEY_Z:
 			use_home_scroll()
-		elif key == KEY_U:
-			klassen.use(0)
-		elif key == KEY_O:
-			klassen.use(1)
-		elif key == KEY_L:
-			klassen.use(2)
-		elif key >= KEY_1 and key <= KEY_3 and Input.is_key_pressed(KEY_SHIFT):
-			klassen.use(key - KEY_1)
+		elif combat_bar and key == KEY_1:
+			basic_attack()
+		elif combat_bar and key >= KEY_2 and key <= KEY_7:
+			klassen.use_slot(key - KEY_2)
+		elif combat_bar and key == KEY_8:
+			drink("heil")
+		elif combat_bar and key == KEY_9:
+			drink("energie")
+		elif combat_bar and key == KEY_0:
+			use_home_scroll()
 		elif key == KEY_F:
 			if dun:
 				cast_special()
 			else:
 				_eat()
 		elif key == KEY_Q:
-			if dun:
+			if dun or combat_bar:
 				_cycle_weapon(-1)
 			else:
 				_select_slot((selected + num_slots() - 1) % num_slots())
@@ -1847,7 +1902,7 @@ func _on_key(key: int) -> void:
 			_cycle_weapon(1)
 			_say("Waffe: %s" % str(WEAPONS[weapon]["name"]))
 		elif key == KEY_R or key == KEY_X:
-			if dun:
+			if dun or combat_bar:
 				_cycle_weapon(1)
 			else:
 				_select_slot((selected + 1) % num_slots())
@@ -1896,7 +1951,11 @@ func _on_mouse(event: InputEvent) -> void:
 		return
 	if true:
 		var mb: int = event.button_index
-		if mb == MOUSE_BUTTON_WHEEL_UP:
+		if mb == MOUSE_BUTTON_WHEEL_UP and combat_bar:
+			_cycle_weapon(-1)
+		elif mb == MOUSE_BUTTON_WHEEL_DOWN and combat_bar:
+			_cycle_weapon(1)
+		elif mb == MOUSE_BUTTON_WHEEL_UP:
 			_select_slot((selected + num_slots() - 1) % num_slots())
 		elif mb == MOUSE_BUTTON_WHEEL_DOWN:
 			_select_slot((selected + 1) % num_slots())
@@ -1904,6 +1963,8 @@ func _on_mouse(event: InputEvent) -> void:
 			pass  # rechte Maustaste halten = blocken (hero.gd)
 		elif mb == MOUSE_BUTTON_LEFT:
 			var m: Vector2 = event.position
+			if combat_bar and _bar_click(m):
+				return
 			if dun:
 				var wh: Dictionary = hud.hit_at(m)
 				if not wh.is_empty() and wh["t"] == "wslot":
@@ -5303,7 +5364,7 @@ const FX_EV := {
 	"upgrade": ["fx_magicup", 30, -30, true], "boots": ["fx_fw7", 34, -6, false], "buy": ["spark", 26, -14, false],
 	"armor": ["fx_defup", 30, -30, true], "loot_weapon": ["fx_attackup", 32, -30, true], "loot_gadget": ["fx_zap1", 40, -14, true],
 	"chest": ["fx_simp4", 40, -12, true], "guard_loot": ["fx_simp1", 44, -14, true], "wings": ["fx_wind", 40, -16, true],
-	"horse": ["fx_fw5", 40, -10, false], "level_up": ["gp_levelup", 0, -34, true], "class_pick": ["fx_tornado", 60, -16, true], "daily": ["burst", 40, -24, true],
+	"horse": ["fx_fw5", 40, -10, false], "level_up": ["gp_levelup", 0, -34, true], "class_pick": ["fx_tornado", 60, -16, true], "skill_up": ["fx_buffup", 40, -18, true], "card": ["fx_mcircle", 40, -6, true], "card_up": ["fx_gemup", 34, -18, true], "dodge": ["fx_blink", 40, -8, false], "daily": ["burst", 40, -24, true],
 	# Reisen und Orte
 	"enter_cave": ["fx_warp", 44, -12, true], "lift": ["fx_warp2", 44, -12, true], "coop_jump": ["fx_warp3", 44, -12, true],
 	"teleport": ["fx_fportal", 44, -12, true], "portal_make": ["portal", 56, -14, true], "portal_open": ["vortex", 64, -14, true],
@@ -5876,6 +5937,8 @@ func _update_dungeon(delta: float) -> void:
 
 func _update_player(delta: float) -> void:
 	player_anim_t += delta
+	dodge_cd = maxf(0.0, dodge_cd - delta)
+	_auto_bar()
 	_jump_update(delta)
 	idle_t = 0.0 if (moving or act_anim != "" or jump_t > 0.0) else idle_t + delta
 	if not dun and not indoor and selected < TOOLS.size():
@@ -5924,8 +5987,27 @@ func _update_player(delta: float) -> void:
 			pass
 	else:
 		dir = Vector2.ZERO
+	# Ausweichrolle
+	if dodge_t > 0.0:
+		dodge_t -= delta
+		for k in 3:
+			var dp := player + dodge_dir * 330.0 * delta / 3.0
+			if not _pblocked(dp):
+				player = dp
+		moving = true
+		running = true
+		if randf() < 0.6:
+			_puff(player + Vector2(randf_range(-4, 4), 0), Color(0.85, 0.8, 0.7, 0.5), -dodge_dir * 20.0, 0.35, 1.4, -0.8)
+		return
+	# Maus-Laufen (Kampfleiste): Klick = hinlaufen, gedrückt halten = folgt dem Mauszeiger
+	var key_dir := dir != Vector2.ZERO
+	if key_dir:
+		move_to = Vector2.INF
+		click_tgt = {}
+	elif combat_bar:
+		dir = _mouse_move_dir(delta)
 	moving = dir != Vector2.ZERO
-	running = moving and (Input.is_physical_key_pressed(KEY_SHIFT) or Input.is_joy_button_pressed(0, JOY_BUTTON_X))
+	running = moving and (not key_dir or Input.is_physical_key_pressed(KEY_SHIFT) or Input.is_joy_button_pressed(0, JOY_BUTTON_X))
 	if not moving:
 		return
 	if absf(dir.x) >= absf(dir.y) and dir.x != 0.0:
@@ -5934,6 +6016,7 @@ func _update_player(delta: float) -> void:
 	elif dir.y != 0.0:
 		face = Vector2(0.0, signf(dir.y))
 	var speed: float = (RUN_SPEED if running else WALK_SPEED) * (1.0 + 0.12 * float(boots)) * gear.speed_mult() * ((1.3 if tame.ult("tempo") else 1.0 + 0.1 * tame.pw()) if tame.has("tempo") else 1.0)
+	speed *= klassen.speed_mult()
 	if hero.blocking:
 		speed *= 0.5
 	if eat_buff > 0.0:
@@ -7223,6 +7306,183 @@ func _act_on(tx: int, ty: int) -> String:
 
 
 ## Schlagrichtung: zur Maus (oder zum linken Stick), in alle Richtungen.
+## ---------------------------------------------------------------- Kampfleiste und Maus-Steuerung
+func toggle_bar() -> void:
+	combat_bar = not combat_bar
+	move_to = Vector2.INF
+	click_tgt = {}
+	_play("select", -6.0, 1.3 if combat_bar else 0.9)
+	_say("Kampfleiste: 1 Angriff, 2-7 Fertigkeiten, 8/9 Tränke, 0 Heimkehr" if combat_bar else "Werkzeugleiste")
+
+
+## Beim Gebietswechsel passende Leiste: draußen in Wildnis/Höhle die Kampfleiste, sonst Werkzeuge
+func _auto_bar() -> void:
+	var ca: bool = dun or area == "wild"
+	if ca != _combat_area:
+		_combat_area = ca
+		combat_bar = ca
+		move_to = Vector2.INF
+		click_tgt = {}
+
+
+func _hostile_near(p: Vector2, rad: float) -> Dictionary:
+	var best: Dictionary = {}
+	var bd := rad
+	if dun:
+		for e in dungeon.enemies:
+			if e["st"] == "dead" or dungeon.KINDS[e["kind"]].has("peaceful"):
+				continue
+			var d := ((e["p"] as Vector2) + Vector2(0, -6)).distance_to(p)
+			if d < bd:
+				bd = d
+				best = e
+	elif area == "wild":
+		for m in wildnis.mobs:
+			if m["st"] == "dead":
+				continue
+			var d2 := ((m["p"] as Vector2) + Vector2(0, -6)).distance_to(p)
+			if d2 < bd:
+				bd = d2
+				best = m
+		for rl in wildnis.rmobs.values():
+			for rm in rl:
+				if rm["st"] == "dead":
+					continue
+				var d3 := ((rm["p"] as Vector2) + Vector2(0, -6)).distance_to(p)
+				if d3 < bd:
+					bd = d3
+					best = rm
+	return best
+
+
+## Taste 1: nächsten Gegner angreifen (läuft hin und schlägt, bis er fällt), sonst Schlag nach vorne
+func basic_attack() -> void:
+	var m := _hostile_near(player + Vector2(0, -6), 110.0)
+	if not m.is_empty():
+		click_tgt = {"k": "mob", "o": m, "hits": 0}
+		move_to = Vector2.INF
+		return
+	aim_mouse = false
+	_interact()
+
+
+## Linksklick mit Kampfleiste: Gegner -> angreifen, Baum/Stein/Kiste -> hingehen und abbauen, Boden -> hinlaufen
+func _bar_click(m: Vector2) -> bool:
+	if not hud.hit_at(m).is_empty():
+		return false
+	if not dlg.is_empty() or not cine.is_empty() or trans_t >= 0.0:
+		return false
+	var wp := get_global_mouse_position()
+	var mob := _hostile_near(wp, 16.0)
+	if not mob.is_empty():
+		click_tgt = {"k": "mob", "o": mob, "hits": 0}
+		move_to = Vector2.INF
+		_mm_hold = false
+		return true
+	if area == "wild" and not dun:
+		var ob: Dictionary = wildnis.obj_at(wp, 12.0)
+		if not ob.is_empty():
+			click_tgt = {"k": "obj", "o": ob, "hits": 0, "kk": str(ob["k"])}
+			move_to = Vector2.INF
+			_mm_hold = false
+			return true
+	click_tgt = {}
+	move_to = wp
+	_mm_hold = true
+	_mm_stuck = 0.0
+	click_mark = [wp, 0.0]
+	return true
+
+
+## Richtung fürs Maus-Laufen und Verfolgen von angeklickten Zielen
+func _mouse_move_dir(delta: float) -> Vector2:
+	aim_override = Vector2.INF
+	if menu_open or not dlg.is_empty():
+		return Vector2.ZERO
+	if _mm_hold and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not pad_mode:
+		move_to = get_global_mouse_position()
+	else:
+		_mm_hold = false
+	if not click_tgt.is_empty():
+		var o: Dictionary = click_tgt["o"]
+		var kind: String = click_tgt["k"]
+		if kind == "mob" and o["st"] == "dead":
+			click_tgt = {}
+			return Vector2.ZERO
+		if kind == "obj" and (str(o["k"]) != str(click_tgt["kk"]) or int(click_tgt["hits"]) > 14):
+			click_tgt = {}
+			return Vector2.ZERO
+		var tp: Vector2 = o["p"]
+		var reach := 15.0
+		if kind == "mob":
+			reach = 18.0 + (float(WEAPONS[weapon].get("reach", 22.0)) - 22.0 if dun else 0.0)
+		var d := tp - player
+		if d.length() > reach:
+			return d.normalized()
+		aim_override = tp + Vector2(0, -4)
+		face = d.normalized() if d.length() > 1.0 else face
+		face_left = d.x < 0.0 if absf(d.x) > 1.0 else face_left
+		if act_anim == "":
+			click_tgt["hits"] = int(click_tgt["hits"]) + 1
+			aim_mouse = false
+			if kind == "mob" and area == "wild" and not dun:
+				wildnis.attack(o)
+			elif kind == "mob":
+				_interact()
+			else:
+				wildnis.interact(false)
+		return Vector2.ZERO
+	if move_to == Vector2.INF:
+		return Vector2.ZERO
+	var dv := move_to - player
+	if dv.length() < 3.0:
+		move_to = Vector2.INF
+		return Vector2.ZERO
+	# festgefahren? (Wand) -> anhalten
+	var before := player
+	_mm_stuck = _mm_stuck + delta if before.distance_to(_mm_last) < 0.2 else 0.0
+	_mm_last = before
+	if _mm_stuck > 0.35 and not _mm_hold:
+		move_to = Vector2.INF
+		return Vector2.ZERO
+	return dv.normalized()
+
+
+var _mm_last := Vector2.ZERO
+var click_mark: Array = []      # [Position, Zeit] kleiner Ring, wo man hingeklickt hat
+
+
+## Ausweichrolle (Leertaste in Wildnis und Höhle): schneller Satz, kurz unverwundbar
+func dodge() -> void:
+	if dodge_cd > 0.0 or act_anim != "" or riding or menu_open or title_open or dodge_t > 0.0:
+		return
+	var dir := Vector2.ZERO
+	if Input.is_physical_key_pressed(KEY_A):
+		dir.x -= 1.0
+	if Input.is_physical_key_pressed(KEY_D):
+		dir.x += 1.0
+	if Input.is_physical_key_pressed(KEY_W):
+		dir.y -= 1.0
+	if Input.is_physical_key_pressed(KEY_S):
+		dir.y += 1.0
+	if dir == Vector2.ZERO and move_to != Vector2.INF:
+		dir = move_to - player
+	if dir == Vector2.ZERO:
+		dir = (get_global_mouse_position() - player) if not pad_mode else face
+	if dir.length() < 0.5:
+		dir = face
+	dodge_dir = dir.normalized()
+	dodge_t = 0.2
+	dodge_cd = 0.9
+	inv_t = maxf(inv_t, 0.35)
+	move_to = Vector2.INF
+	click_tgt = {}
+	if absf(dodge_dir.x) > 0.2:
+		face_left = dodge_dir.x < 0.0
+	fxe("dodge", player)
+	_play("step2", -4.0, 1.7)
+
+
 func _aim_attack() -> void:
 	var d := Vector2.ZERO
 	if pad_mode:
@@ -7231,6 +7491,8 @@ func _aim_attack() -> void:
 			return
 	else:
 		d = get_global_mouse_position() - (player + Vector2(0.0, -8.0))
+	if aim_override != Vector2.INF:
+		d = aim_override - (player + Vector2(0.0, -8.0))
 	if d.length() < 2.0:
 		return
 	face = d.normalized()
@@ -7287,7 +7549,7 @@ func _hold_attack() -> void:
 	if held:
 		aim_mouse = false
 	var mpos := get_viewport().get_mouse_position()
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and (dun or _slot_at(mpos) < 0) and not ["wslot", "potion", "skill", "qtoggle"].has(hud.hit_at(mpos).get("t", "")):
+	if not combat_bar and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and (dun or _slot_at(mpos) < 0) and not ["wslot", "potion", "skill", "qtoggle"].has(hud.hit_at(mpos).get("t", "")):
 		held = true
 		aim_mouse = true
 	if held:
@@ -10322,28 +10584,43 @@ func _demo_step() -> void:
 			cam.reset_smoothing()
 		elif f == 20:
 			_demo_shot("kl0_nocls")
-			klassen.use(0)
+			klassen.use_slot(0)
 			hero.level = 12
 			menu_open = true
 			menu_page = "klasse"
 		elif f == 40:
 			_demo_shot("kl1_menu")
 			ui_click({"t": "klasse", "i": 1})
+			for k in 3:
+				ui_click({"t": "klearn", "i": 1})
+			hud.klasse_sel = 1
+			klassen.cards["m_feuerball:0"] = 3
+			klassen.cards["m_feuerball:2"] = 1
+			ui_click({"t": "kcmb", "i": 0})
+			ui_click({"t": "kceq", "i": 1})
 		elif f == 55:
-			_demo_shot("kl2_chosen")
+			print("KLASSE fp ", klassen.sp_free(), " lv ", klassen.slv, " bar ", klassen.bar, " cards ", klassen.cards, " eq ", klassen.card_eq)
+			_demo_shot("kl2_skills")
 			menu_page = "inventory"
 			hud.inv_cat = 5
 		elif f == 70:
 			_demo_shot("kl3_kampfinv")
 			menu_open = false
-		elif f >= 80 and f < 400:
-			var ph := (f - 80) / 80
-			var lf := (f - 80) % 80
+		elif f >= 80 and f < 80 + 4 * 100:
+			var ph := (f - 80) / 100
+			var lf := (f - 80) % 100
 			if lf == 0:
+				hero.level = 80
 				klassen.cls = str(kseq[ph])
-				klassen.cds = [0.0, 0.0, 0.0]
-				hp = maxi(hp, 30)
-			mana = 500.0
+				klassen.slv = {}
+				klassen.bar.fill("")
+				for sk0 in klassen.skills():
+					klassen.slv[str(sk0["id"])] = 8
+					if str(sk0["k"]) != "pas":
+						klassen._auto_bar(str(sk0["id"]))
+				klassen.cds = {}
+				hp = maxi(hp, 50)
+			mana = 900.0
 			var tgt := Vector2.ZERO
 			for m in wildnis.mobs:
 				if m["st"] != "dead" and not bool(m.get("peace", false)):
@@ -10351,15 +10628,30 @@ func _demo_step() -> void:
 					break
 			if tgt != Vector2.ZERO:
 				face = (tgt - player).normalized()
-			if lf == 5 or lf == 30 or lf == 55:
-				klassen.use([5, 30, 55].find(lf))
-			if lf == 10 or lf == 36 or lf == 62:
-				_demo_shot("kl_%s_%d" % [kseq[ph], [10, 36, 62].find(lf)])
-		elif f == 410:
-			print("KLASSE skills ", stats.get("fertigkeiten", 0), " proj ", klassen.proj.size(), " hs ", home_scrolls)
+			var acts: Array = []
+			for sk1 in klassen.skills():
+				if str(sk1["k"]) != "pas":
+					acts.append(str(sk1["id"]))
+			if lf % 12 == 2 and lf / 12 < acts.size():
+				act_anim = ""
+				klassen.use(str(acts[lf / 12]))
+			if lf % 12 == 7 and lf / 12 < acts.size():
+				_demo_shot("kl_%s_%d" % [kseq[ph], lf / 12])
+		elif f == 490:
+			combat_bar = true
+			move_to = Vector2.INF
+			_bar_click(get_viewport().get_mouse_position())
+			print("KLASSE click move_to ", move_to, " tgt ", click_tgt.size())
+			move_to = player + Vector2(60, 0)
+		elif f == 510:
+			print("KLASSE moved to ", player, " dodge ")
+			dodge()
+		elif f == 520:
+			print("KLASSE skills used ", stats.get("fertigkeiten", 0), " hs ", home_scrolls, " dodge_cd ", dodge_cd)
+			_demo_shot("kl5_bar")
 			use_home_scroll()
-		elif f == 430:
-			print("KLASSE home area ", area, " dun ", dun, " hs ", home_scrolls)
+		elif f == 540:
+			print("KLASSE home area ", area, " dun ", dun, " hs ", home_scrolls, " bar ", combat_bar)
 			_demo_shot("kl4_home")
 	if OS.get_environment("DEMO_WCAMP") != "":
 		if f == 2:
@@ -13982,12 +14274,136 @@ const BLADE_TIP := [Color(0.7, 0.98, 0.42), Color(0.62, 0.95, 0.34), Color(0.98,
 
 ## Grashalme, die sich im Wind wiegen (Wellen über die Wiese, stärker bei Böen, weichen dem Spieler aus)
 ## Großflächige, weiche Farbvariation auf dem Boden (bricht das Kachelmuster auf)
+## ---------------------------------------------------------------- Boden-Zwischenspeicher (ground_cache.gd)
+## Hof und Stadt: Boden, Randschatten, Lichtflecken und Grashalme werden in Stücken gezeichnet und
+## nur neu gemalt, wenn sich darin etwas ändert (Acker, Gießen, Jahreszeit, Regen).
+const GC_ORIGIN := Vector2.ZERO
+var ground_ver := 0
+
+
+func gc_cached_area() -> bool:
+	return not indoor and not dun and area != "glass" and area != "stall" and area != "wild"
+
+
+func gc_sig(cx: int, cy: int) -> int:
+	var x0 := cx * 16
+	var y0 := cy * 16
+	if x0 >= W or y0 >= H or x0 + 16 <= 0 or y0 + 16 <= 0:
+		return 0
+	var xa := maxi(0, x0)
+	var xb := mini(W, x0 + 16)
+	var hs := [season, is_rainy(), area, user_path.size(), ground_ver]
+	for ty in range(maxi(0, y0), mini(H, y0 + 16)):
+		var a := ty * W + xa
+		var b := ty * W + xb
+		hs.append(hash(tiles.slice(a, b)))
+		hs.append(hash(watered.slice(a, b)))
+		hs.append(hash(ground.slice(a, b)))
+	return hash(hs)
+
+
+func draw_ground_chunk(c: CanvasItem, gx0: int, gy0: int, gx1: int, gy1: int) -> void:
+	var x0 := maxi(0, gx0)
+	var y0 := maxi(0, gy0)
+	var x1 := mini(W - 1, gx1)
+	var y1 := mini(H - 1, gy1)
+	if x0 > x1 or y0 > y1:
+		return
+	cv = c
+	for ty in range(y0, y1 + 1):
+		for tx in range(x0, x1 + 1):
+			_draw_ground(tx, ty)
+	for ty in range(y0, y1 + 1):
+		for tx in range(x0, x1 + 1):
+			var ed := 99
+			if area == "town":
+				ed = mini(mini(ty - 6, H - 7 - ty), W - 1 - tx)
+			else:
+				ed = mini(mini(tx, ty), FH - 1 - ty)
+			if ed < 7 and ground[ty * W + tx] != G_WATER:
+				c.draw_rect(Rect2(tx * T, ty * T, T, T), Color(0.02, 0.14, 0.07, float(7 - ed) / 7.0 * 0.5))
+	cv = self
+
+
+## Über allen Boden-Stücken: weiche Licht-/Schattenflecken (sonst schneidet das Nachbarstück sie ab)
+func draw_chunk_over(c: CanvasItem, gx0: int, gy0: int, gx1: int, gy1: int) -> void:
+	draw_ground_macro_on(c, Rect2(gx0 * T, gy0 * T, (gx1 - gx0 + 1) * T, (gy1 - gy0 + 1) * T))
+
+
+## Grashalme als Netz (wehen per Shader im Wind und weichen der Figur aus)
+func grass_blade_mesh(gx0: int, gy0: int, gx1: int, gy1: int) -> ArrayMesh:
+	var vs := PackedVector2Array()
+	var cs := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var bb: Color = BLADE_BASE[season]
+	var bt: Color = BLADE_TIP[season]
+	for ty in range(maxi(0, gy0), mini(H - 1, gy1) + 1):
+		for tx in range(maxi(0, gx0), mini(W - 1, gx1) + 1):
+			var i := ty * W + tx
+			if ground[i] != G_GRASS or tiles[i] != S_GRASS:
+				continue
+			if _in_pond(Vector2(tx * T + 8.0, ty * T + 10.0), 4.0):
+				continue
+			var h: int = tx * 374761393 + ty * 668265263
+			h = (h ^ (h >> 13)) * 1274126177
+			var hh: int = absi((h ^ (h >> 16)) & 0x7fffffff)
+			if hh % 10 > (5 if season == 3 else 8):
+				continue
+			var nb := 4 if hh % 3 != 0 else 3
+			var bx0 := float(tx * T + 2 + hh % 11)
+			var by0 := float(ty * T + 5 + (hh / 16) % 9)
+			var shade := 0.85 + float((hh / 7) % 5) * 0.07
+			var ph := float(hh % 13)
+			var c0: Color = bb.lerp(bt, 0.25 * shade)
+			var c1: Color = bt.darkened(1.0 - shade) if shade < 1.0 else bt
+			for k in nb:
+				var bx := bx0 + float(k * 2 - 3)
+				var by := by0 + float((k * 5) % 3)
+				var ht := 6.0 + float((hh / (3 + k)) % 5)
+				var lean := float(((hh >> (k + 2)) % 5) - 2) * 0.5
+				var b0 := Vector2(bx, by)
+				var mid := Vector2(bx + lean * 0.35, by - ht * 0.55)
+				var tip := Vector2(bx + lean, by - ht)
+				var cm := c0.lerp(c1, 0.5)
+				_blade_quad(vs, cs, uvs, b0, mid, c0, cm, 0.0, 0.35, ph)
+				_blade_quad(vs, cs, uvs, mid, tip, cm, c1, 0.35, 1.0, ph)
+	if vs.is_empty():
+		return null
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = vs
+	arr[Mesh.ARRAY_COLOR] = cs
+	arr[Mesh.ARRAY_TEX_UV] = uvs
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
+
+
+func _blade_quad(vs: PackedVector2Array, cs: PackedColorArray, uvs: PackedVector2Array, a: Vector2, b: Vector2, ca: Color, cb: Color, wa: float, wb: float, ph: float) -> void:
+	var o := Vector2(0.5, 0.0)
+	for q in [[a - o, ca, wa], [a + o, ca, wa], [b + o, cb, wb], [a - o, ca, wa], [b + o, cb, wb], [b - o, cb, wb]]:
+		vs.append(q[0])
+		cs.append(q[1])
+		uvs.append(Vector2(q[2], ph))
+
+
 func _draw_ground_macro(view: Rect2) -> void:
+	draw_ground_macro_on(self, view)
+
+
+## Große, weiche Licht-/Schattenflecken auf dem Boden (auf beliebige Zeichenfläche)
+func draw_ground_macro_on(c: CanvasItem, view: Rect2) -> void:
 	var cs := 44.0
 	var cx0 := floori(view.position.x / cs) - 1
 	var cy0 := floori(view.position.y / cs) - 1
 	var cx1 := floori(view.end.x / cs) + 1
 	var cy1 := floori(view.end.y / cs) + 1
+	if c != self:
+		# Boden-Stück: jede Zelle gehört genau einem Stück (sonst doppelt dunkel an den Rändern)
+		cx0 = ceili(view.position.x / cs)
+		cy0 = ceili(view.position.y / cs)
+		cx1 = ceili(view.end.x / cs) - 1
+		cy1 = ceili(view.end.y / cs) - 1
 	var snow := season == 3
 	for cy in range(cy0, cy1 + 1):
 		for cx in range(cx0, cx1 + 1):
@@ -13995,16 +14411,16 @@ func _draw_ground_macro(view: Rect2) -> void:
 			h = absi((h ^ (h >> 13)) * 1274126177) & 0x7fffffff
 			if h % 3 == 0:
 				continue
-			var c := Vector2((float(cx) + float(h % 100) / 100.0) * cs, (float(cy) + float((h / 100) % 100) / 100.0) * cs)
+			var cc := Vector2((float(cx) + float(h % 100) / 100.0) * cs, (float(cy) + float((h / 100) % 100) / 100.0) * cs)
 			var r := 26.0 + float((h / 10000) % 20)
 			var dark := (h / 7) % 2 == 0
 			var col := Color(0.0, 0.06, 0.02, 0.035) if dark else Color(1.0, 0.95, 0.55, 0.03)
 			if snow:
 				col = Color(0.3, 0.4, 0.6, 0.03) if dark else Color(1, 1, 1, 0.04)
-			draw_set_transform(c, 0.0, Vector2(1.0, 0.75))
+			c.draw_set_transform(cc, 0.0, Vector2(1.0, 0.75))
 			for k in 3:
-				draw_circle(Vector2.ZERO, r * (1.0 - float(k) * 0.28), col)
-			draw_set_transform(Vector2.ZERO)
+				c.draw_circle(Vector2.ZERO, r * (1.0 - float(k) * 0.28), col)
+			c.draw_set_transform(Vector2.ZERO)
 
 
 func _draw_grass_blades(x0: int, x1: int, y0: int, y1: int) -> void:
@@ -14069,24 +14485,24 @@ func _draw_cobble(tx: int, ty: int, pos: Vector2) -> void:
 		tm = Color(0.95, 1.0, 1.12)
 	elif season == 2:
 		tm = Color(1.05, 0.98, 0.92)
-	draw_texture_rect_region(tex, Rect2(pos, Vector2(T, T)), Rect2(float(posmod(tx, 8) * 16), float(posmod(ty, 8) * 16), 16, 16), tm)
+	cv.draw_texture_rect_region(tex, Rect2(pos, Vector2(T, T)), Rect2(float(posmod(tx, 8) * 16), float(posmod(ty, 8) * 16), 16, 16), tm)
 	# saubere Kante: dunkle Linie + helle Innenkante dort, wo kein Pflaster angrenzt
 	var ec := Color(0.22, 0.2, 0.18, 0.75)
 	var el := Color(1, 1, 1, 0.16)
 	if not town.cobble(tx, ty - 1):
-		draw_rect(Rect2(pos.x, pos.y, T, 1), ec)
-		draw_rect(Rect2(pos.x, pos.y + 1, T, 1), el)
+		cv.draw_rect(Rect2(pos.x, pos.y, T, 1), ec)
+		cv.draw_rect(Rect2(pos.x, pos.y + 1, T, 1), el)
 	if not town.cobble(tx, ty + 1):
-		draw_rect(Rect2(pos.x, pos.y + T - 2, T, 2), ec)
+		cv.draw_rect(Rect2(pos.x, pos.y + T - 2, T, 2), ec)
 	if not town.cobble(tx - 1, ty):
-		draw_rect(Rect2(pos.x, pos.y, 1, T), ec)
-		draw_rect(Rect2(pos.x + 1, pos.y, 1, T), el)
+		cv.draw_rect(Rect2(pos.x, pos.y, 1, T), ec)
+		cv.draw_rect(Rect2(pos.x + 1, pos.y, 1, T), el)
 	if not town.cobble(tx + 1, ty):
-		draw_rect(Rect2(pos.x + T - 2, pos.y, 2, T), ec)
+		cv.draw_rect(Rect2(pos.x + T - 2, pos.y, 2, T), ec)
 	if season == 3:
-		draw_rect(Rect2(pos, Vector2(T, T)), Color(0.94, 0.97, 1.0, 0.18))
+		cv.draw_rect(Rect2(pos, Vector2(T, T)), Color(0.94, 0.97, 1.0, 0.18))
 	if is_rainy():
-		draw_rect(Rect2(pos, Vector2(T, T)), Color(0.1, 0.15, 0.3, 0.12))
+		cv.draw_rect(Rect2(pos, Vector2(T, T)), Color(0.1, 0.15, 0.3, 0.12))
 
 
 ## Teiche als glatte Ellipsen statt Kachel-Treppen: [Mitte (Pixel), Radien (Pixel)]
@@ -14134,7 +14550,7 @@ func _draw_pond_tile(tx: int, ty: int, pos: Vector2, gc: Vector2i, mod: Color) -
 		var y := pos.y + float(row) + 0.5
 		var dy := (y - pc.y) / pr.y
 		if absf(dy) >= 1.0:
-			draw_texture_rect_region(TEX_TILESET, Rect2(pos.x, pos.y + row, T, 1), Rect2(gc.x, gc.y + row, T, 1), mod)
+			cv.draw_texture_rect_region(TEX_TILESET, Rect2(pos.x, pos.y + row, T, 1), Rect2(gc.x, gc.y + row, T, 1), mod)
 			continue
 		var hw := pr.x * sqrt(1.0 - dy * dy)
 		var xa := clampf(pc.x - hw, pos.x, pos.x + T)
@@ -14142,9 +14558,9 @@ func _draw_pond_tile(tx: int, ty: int, pos: Vector2, gc: Vector2i, mod: Color) -
 		if xb - xa > 0.0:
 			any_in = true
 		if xa > pos.x:
-			draw_texture_rect_region(TEX_TILESET, Rect2(pos.x, pos.y + row, xa - pos.x, 1), Rect2(gc.x, gc.y + row, xa - pos.x, 1), mod)
+			cv.draw_texture_rect_region(TEX_TILESET, Rect2(pos.x, pos.y + row, xa - pos.x, 1), Rect2(gc.x, gc.y + row, xa - pos.x, 1), mod)
 		if xb < pos.x + T:
-			draw_texture_rect_region(TEX_TILESET, Rect2(xb, pos.y + row, pos.x + T - xb, 1), Rect2(gc.x + xb - pos.x, gc.y + row, pos.x + T - xb, 1), mod)
+			cv.draw_texture_rect_region(TEX_TILESET, Rect2(xb, pos.y + row, pos.x + T - xb, 1), Rect2(gc.x + xb - pos.x, gc.y + row, pos.x + T - xb, 1), mod)
 	return any_in
 
 
@@ -14176,19 +14592,47 @@ func _reflect(tex: Texture2D, src: Rect2, base: Vector2, pc: Vector2, pr: Vector
 			draw_texture_rect_region(tex, Rect2(xa + wave, y, xb - xa, 1), Rect2(src.position.x + sx0, sy, sx1 - sx0, 1), Color(0.75, 0.88, 1.0, alpha * (1.0 - float(k) / h * 0.6)))
 
 
+var _refl_n := -1
+var _refl_dec := {}
+var _refl_prp := {}
+
+
 func _draw_reflections(view: Rect2) -> void:
 	if indoor or dun:
 		return
 	var al := 0.32 if season != 3 else 0.0
 	if al <= 0.0:
 		return
-	for ps in pond_shapes():
+	var shapes: Array = pond_shapes()
+	if _refl_n != decor.size() + 100000 * town.props.size() + 7 * shapes.size():
+		_refl_n = decor.size() + 100000 * town.props.size() + 7 * shapes.size()
+		_refl_dec.clear()
+		_refl_prp.clear()
+	for psi in shapes.size():
+		var ps: Array = shapes[psi]
 		var pc: Vector2 = ps[0]
 		var pr: Vector2 = ps[1]
 		if not view.grow(pr.x + 40.0).has_point(pc):
 			continue
 		var box := Rect2(pc - pr - Vector2(24, 50), pr * 2.0 + Vector2(48, 50))
-		for d in decor:
+		# Kandidaten je Teich zwischenspeichern (sonst jedes Bild alle Bäume und Requisiten durchgehen)
+		if not _refl_dec.has(psi):
+			var dl: Array = []
+			for dn in decor.size():
+				var dp0: Vector2 = decor[dn]["p"]
+				if box.has_point(dp0) and dp0.y <= pc.y:
+					dl.append(decor[dn])
+			_refl_dec[psi] = dl
+			var pl: Array = []
+			for prp0 in town.props:
+				var pt0: Texture2D = prp0["t"]
+				if pt0 == null or prp0.has("anim") or prp0.has("fl") or prp0.has("bed") or prp0.has("hedge"):
+					continue
+				var pp0: Vector2 = prp0["p"]
+				if box.grow(40.0).has_point(pp0):
+					pl.append(prp0)
+			_refl_prp[psi] = pl
+		for d in _refl_dec[psi]:
 			var dp: Vector2 = d["p"]
 			if not box.has_point(dp) or dp.y > pc.y:
 				continue
@@ -14200,10 +14644,8 @@ func _draw_reflections(view: Rect2) -> void:
 				_reflect(TEX_TREE2, Rect2(_tree_frame(v) * 28, 0, 28, 43), dp + Vector2(0, 2), pc, pr, al)
 			elif k == "pine":
 				_reflect(TEX_TILESET, PINE_RECT, dp + Vector2(0, 2), pc, pr, al)
-		for prp in town.props:
+		for prp in _refl_prp[psi]:
 			var pt: Texture2D = prp["t"]
-			if pt == null or prp.has("anim") or prp.has("fl") or prp.has("bed") or prp.has("hedge"):
-				continue
 			var pp: Vector2 = prp["p"]
 			var src := Rect2(0, 0, pt.get_width(), pt.get_height())
 			if prp.has("cherry"):
@@ -14304,9 +14746,9 @@ func _draw_concave_water(tx: int, ty: int, pos: Vector2, i: int) -> void:
 			var wdt: int = CONCAVE[row]
 			var ry: float = pos.y + (float(row) if sy < 0 else float(T - 1 - row))
 			var rx: float = pos.x + (0.0 if sx < 0 else float(T - wdt))
-			draw_rect(Rect2(rx, ry, wdt, 1), wc)
+			cv.draw_rect(Rect2(rx, ry, wdt, 1), wc)
 			var fxp: float = rx + (float(wdt) if sx < 0 else -1.0)
-			draw_rect(Rect2(fxp, ry, 1, 1), foam)
+			cv.draw_rect(Rect2(fxp, ry, 1, 1), foam)
 
 
 ## Sandstrand an den Ufern der Stadtteiche
@@ -14317,15 +14759,15 @@ func _draw_shore_sand(tx: int, ty: int, pos: Vector2, i: int) -> void:
 	var tm := Color(1.0, 0.97, 0.92)
 	if season == 3:
 		tm = Color(0.95, 0.98, 1.05)
-	draw_texture_rect_region(TEX_COBBLE[2], Rect2(pos, Vector2(T, T)), Rect2(float(posmod(tx, 8) * 16), float(posmod(ty, 8) * 16), 16, 16), tm)
+	cv.draw_texture_rect_region(TEX_COBBLE[2], Rect2(pos, Vector2(T, T)), Rect2(float(posmod(tx, 8) * 16), float(posmod(ty, 8) * 16), 16, 16), tm)
 	# weicher Übergang zum Gras
 	var gm: Color = GRASS_MODS[season]
 	for k in 3:
 		var hx: int = absi((tx * 31 + ty * 17 + k * 7) % 13)
 		if ground[i - W] == G_GRASS:
-			draw_rect(Rect2(pos.x + hx, pos.y, 2, 1), Color(0.35 * gm.r, 0.6 * gm.g, 0.2 * gm.b, 0.9))
+			cv.draw_rect(Rect2(pos.x + hx, pos.y, 2, 1), Color(0.35 * gm.r, 0.6 * gm.g, 0.2 * gm.b, 0.9))
 		if ground[i + W] == G_GRASS:
-			draw_rect(Rect2(pos.x + hx, pos.y + T - 1, 2, 1), Color(0.35 * gm.r, 0.6 * gm.g, 0.2 * gm.b, 0.9))
+			cv.draw_rect(Rect2(pos.x + hx, pos.y + T - 1, 2, 1), Color(0.35 * gm.r, 0.6 * gm.g, 0.2 * gm.b, 0.9))
 
 
 ## Wege lebendiger machen: Kieselsteine, Schlaglöcher-Flecken und Grasbüschel am Rand
@@ -14337,29 +14779,29 @@ func _draw_path_detail(tx: int, ty: int, pos: Vector2, i: int) -> void:
 	if r < 30:
 		var px := pos.x + float((hh >> 8) % 12 + 1)
 		var py := pos.y + float((hh >> 12) % 12 + 2)
-		draw_rect(Rect2(px, py, 2, 1), Color(0.62, 0.57, 0.52, 0.95))
-		draw_rect(Rect2(px, py + 1, 2, 1), Color(0.36, 0.28, 0.24, 0.8))
-		draw_rect(Rect2(px, py, 1, 1), Color(0.82, 0.78, 0.7, 0.95))
+		cv.draw_rect(Rect2(px, py, 2, 1), Color(0.62, 0.57, 0.52, 0.95))
+		cv.draw_rect(Rect2(px, py + 1, 2, 1), Color(0.36, 0.28, 0.24, 0.8))
+		cv.draw_rect(Rect2(px, py, 1, 1), Color(0.82, 0.78, 0.7, 0.95))
 	elif r < 48:
-		draw_rect(Rect2(pos.x + float((hh >> 8) % 11 + 2), pos.y + float((hh >> 13) % 11 + 2), 3, 1), Color(0.5, 0.32, 0.2, 0.5))
+		cv.draw_rect(Rect2(pos.x + float((hh >> 8) % 11 + 2), pos.y + float((hh >> 13) % 11 + 2), 3, 1), Color(0.5, 0.32, 0.2, 0.5))
 	var gm: Color = GRASS_MODS[season]
 	var gd := Color(0.22 * gm.r, 0.5 * gm.g, 0.16 * gm.b, 0.95)
 	var gl := Color(0.45 * gm.r, 0.72 * gm.g, 0.22 * gm.b, 0.95)
 	var o: int = (hh >> 5) % 11 + 2
 	if (hh >> 3) % 3 == 0:
 		if ty > 0 and ground[i - W] == G_GRASS:
-			draw_rect(Rect2(pos.x + o, pos.y - 1, 1, 3), gd)
-			draw_rect(Rect2(pos.x + o + 1, pos.y, 1, 2), gl)
+			cv.draw_rect(Rect2(pos.x + o, pos.y - 1, 1, 3), gd)
+			cv.draw_rect(Rect2(pos.x + o + 1, pos.y, 1, 2), gl)
 		if ty < H - 1 and ground[i + W] == G_GRASS:
-			draw_rect(Rect2(pos.x + o, pos.y + T - 2, 1, 3), gd)
-			draw_rect(Rect2(pos.x + o + 1, pos.y + T - 2, 1, 2), gl)
+			cv.draw_rect(Rect2(pos.x + o, pos.y + T - 2, 1, 3), gd)
+			cv.draw_rect(Rect2(pos.x + o + 1, pos.y + T - 2, 1, 2), gl)
 	if (hh >> 6) % 3 == 0:
 		if tx > 0 and ground[i - 1] == G_GRASS:
-			draw_rect(Rect2(pos.x - 1, pos.y + o, 3, 1), gd)
-			draw_rect(Rect2(pos.x, pos.y + o + 1, 2, 1), gl)
+			cv.draw_rect(Rect2(pos.x - 1, pos.y + o, 3, 1), gd)
+			cv.draw_rect(Rect2(pos.x, pos.y + o + 1, 2, 1), gl)
 		if tx < W - 1 and ground[i + 1] == G_GRASS:
-			draw_rect(Rect2(pos.x + T - 2, pos.y + o, 3, 1), gd)
-			draw_rect(Rect2(pos.x + T - 2, pos.y + o + 1, 2, 1), gl)
+			cv.draw_rect(Rect2(pos.x + T - 2, pos.y + o, 3, 1), gd)
+			cv.draw_rect(Rect2(pos.x + T - 2, pos.y + o + 1, 2, 1), gl)
 
 
 func _draw_ground(tx: int, ty: int) -> void:
@@ -14376,19 +14818,19 @@ func _draw_ground(tx: int, ty: int) -> void:
 			pass
 	if g == G_WATER:
 		# Wasserfläche selbst kommt aus water_fx.gd (Shader), hier nur Ufer und Schaum
-		var foam := Color(0.85, 0.96, 1.0, 0.75 + 0.2 * sin(anim_t * 2.2 + tx * 0.6 + ty * 0.4))
+		var foam := Color(0.85, 0.96, 1.0, 0.85)
 		var up: bool = ty > 0 and ground[i - W] != G_WATER
 		var dn: bool = ty < H - 1 and ground[i + W] != G_WATER
 		var lf: bool = tx > 0 and ground[i - 1] != G_WATER
 		var rt: bool = tx < W - 1 and ground[i + 1] != G_WATER
 		if up:
-			draw_rect(Rect2(pos.x, pos.y, T, 2), foam)
+			cv.draw_rect(Rect2(pos.x, pos.y, T, 2), foam)
 		if dn:
-			draw_rect(Rect2(pos.x, pos.y + T - 1, T, 1), Color(0.1, 0.3, 0.6, 0.6))
+			cv.draw_rect(Rect2(pos.x, pos.y + T - 1, T, 1), Color(0.1, 0.3, 0.6, 0.6))
 		if lf:
-			draw_rect(Rect2(pos.x, pos.y, 2, T), foam)
+			cv.draw_rect(Rect2(pos.x, pos.y, 2, T), foam)
 		if rt:
-			draw_rect(Rect2(pos.x + T - 2, pos.y, 2, T), foam)
+			cv.draw_rect(Rect2(pos.x + T - 2, pos.y, 2, T), foam)
 		# runde Ufer-Ecken
 		var gm: Color = GRASS_MODS[sn]
 		var gcl: Vector2i = GRASS_PLAIN[0]
@@ -14402,27 +14844,27 @@ func _draw_ground(tx: int, ty: int) -> void:
 				var wdt: int = st2[1]
 				var rx := pos.x + (0.0 if cx == 0 else float(T - wdt))
 				var ry := pos.y + (float(row) if cy == 0 else float(T - 1 - row))
-				draw_texture_rect_region(TEX_TILESET, Rect2(rx, ry, wdt, 1), Rect2(gcl.x + rx - pos.x, gcl.y + ry - pos.y, wdt, 1), gm)
+				cv.draw_texture_rect_region(TEX_TILESET, Rect2(rx, ry, wdt, 1), Rect2(gcl.x + rx - pos.x, gcl.y + ry - pos.y, wdt, 1), gm)
 				if sn == 3:
-					draw_rect(Rect2(rx, ry, wdt, 1), Color(0.94, 0.97, 1.0, 0.82))
+					cv.draw_rect(Rect2(rx, ry, wdt, 1), Color(0.94, 0.97, 1.0, 0.82))
 				var fx2 := rx + (float(wdt) if cx == 0 else -1.0)
-				draw_rect(Rect2(fx2, ry, 1, 1), foam)
+				cv.draw_rect(Rect2(fx2, ry, 1, 1), foam)
 		return
 	if g == G_PATH and (tx >= 96 or ty >= FH or user_path.has(i)) and town.cobble(tx, ty):
 		_draw_cobble(tx, ty, pos)
 		return
 	if g == G_PATH:
 		var dc: Vector2i = DIRT_CELLS[v % DIRT_CELLS.size()]
-		draw_texture_rect_region(TEX_TILESET, Rect2(pos, Vector2(T, T)), _cell(dc))
+		cv.draw_texture_rect_region(TEX_TILESET, Rect2(pos, Vector2(T, T)), _cell(dc))
 		var edge := Color(0.55, 0.36, 0.2, 0.55)
 		if ty > 0 and ground[i - W] == G_GRASS:
-			draw_rect(Rect2(pos.x, pos.y, T, 1), edge)
+			cv.draw_rect(Rect2(pos.x, pos.y, T, 1), edge)
 		if ty < H - 1 and ground[i + W] == G_GRASS:
-			draw_rect(Rect2(pos.x, pos.y + T - 1, T, 1), edge)
+			cv.draw_rect(Rect2(pos.x, pos.y + T - 1, T, 1), edge)
 		if tx > 0 and ground[i - 1] == G_GRASS:
-			draw_rect(Rect2(pos.x, pos.y, 1, T), edge)
+			cv.draw_rect(Rect2(pos.x, pos.y, 1, T), edge)
 		if tx < W - 1 and ground[i + 1] == G_GRASS:
-			draw_rect(Rect2(pos.x + T - 1, pos.y, 1, T), edge)
+			cv.draw_rect(Rect2(pos.x + T - 1, pos.y, 1, T), edge)
 		_draw_path_detail(tx, ty, pos, i)
 		return
 	var gc: Vector2i
@@ -14430,17 +14872,17 @@ func _draw_ground(tx: int, ty: int) -> void:
 		gc = GRASS_PLAIN[v % GRASS_PLAIN.size()]
 	else:
 		gc = GRASS_DECO[v % GRASS_DECO.size()]
-	draw_texture_rect_region(TEX_TILESET, Rect2(pos, Vector2(T, T)), _cell(gc), GRASS_MODS[sn])
+	cv.draw_texture_rect_region(TEX_TILESET, Rect2(pos, Vector2(T, T)), _cell(gc), GRASS_MODS[sn])
 	if tx > 0 and ty > 0 and tx < W - 1 and ty < H - 1:
 		_draw_concave_water(tx, ty, pos, i)
 	if false and tx >= 97 and tx < W - 1 and ty > 1 and ty < H - 2 and (ground[i - 1] == G_WATER or ground[i + 1] == G_WATER or ground[i - W] == G_WATER or ground[i + W] == G_WATER):
 		_draw_shore_sand(tx, ty, pos, i)
 	var st: int = tiles[i]
 	if sn == 3:
-		draw_rect(Rect2(pos, Vector2(T, T)), Color(0.94, 0.97, 1.0, 0.82))
+		cv.draw_rect(Rect2(pos, Vector2(T, T)), Color(0.94, 0.97, 1.0, 0.82))
 	elif st == S_GRASS and v % 5 == 1:
 		# sanft wehende Grashalme (Windwellen ziehen über die Wiese)
-		var wave := sin(anim_t * 1.5 + tx * 0.33 + ty * 0.21)
+		var wave := sin(tx * 0.33 + ty * 0.21)
 		var lean := 0.0
 		if wave > 0.4:
 			lean = 1.0
@@ -14452,8 +14894,8 @@ func _draw_ground(tx: int, ty: int) -> void:
 		for k in 2:
 			var kx := bx + k * 5.0
 			var ky := pos.y + 13.0 - k * 3.0
-			draw_rect(Rect2(kx, ky - 3.0, 1, 3), bc.darkened(0.2))
-			draw_rect(Rect2(kx + lean, ky - 5.0, 1, 2), bc)
+			cv.draw_rect(Rect2(kx, ky - 3.0, 1, 3), bc.darkened(0.2))
+			cv.draw_rect(Rect2(kx + lean, ky - 5.0, 1, 2), bc)
 	if st != S_GRASS:
 		_draw_field(tx, ty, i, pos, v)
 
@@ -14466,12 +14908,12 @@ func _draw_field(tx: int, ty: int, i: int, pos: Vector2, v: int) -> void:
 			field_tex.append([load("res://assets/farm/field_dry_%d.png" % n), load("res://assets/farm/field_wet_%d.png" % n)])
 	var wet: bool = watered[i] or (is_rainy() and season != 3 and not in_gh(tx, ty))
 	var pair: Array = field_tex[absi(v) % 4]
-	draw_texture(pair[1] if wet else pair[0], pos)
+	cv.draw_texture(pair[1] if wet else pair[0], pos)
 	# frisch gegossen: Feuchte zieht sichtbar ein (dunkler Fleck wächst)
 	var wt: float = soak_t.get(i, -1.0)
 	if wt >= 0.0:
 		var k := clampf(wt / 0.6, 0.0, 1.0)
-		draw_texture(pair[0], pos, Color(1, 1, 1, 1.0 - k))
+		cv.draw_texture(pair[0], pos, Color(1, 1, 1, 1.0 - k))
 	var up: bool = ty > 0 and tiles[i - W] != S_GRASS
 	var dn: bool = ty < H - 1 and tiles[i + W] != S_GRASS
 	var lf: bool = tx > 0 and tiles[i - 1] != S_GRASS
@@ -14479,27 +14921,27 @@ func _draw_field(tx: int, ty: int, i: int, pos: Vector2, v: int) -> void:
 	var rim := Color(0.36, 0.22, 0.14, 0.85) if not wet else Color(0.24, 0.14, 0.1, 0.9)
 	var lip := Color(0.55, 0.36, 0.24) if not wet else Color(0.36, 0.22, 0.16)
 	if not up:
-		draw_rect(Rect2(pos.x, pos.y, T, 1), rim)
-		draw_rect(Rect2(pos.x, pos.y + 1, T, 1), Color(0, 0, 0, 0.12))
+		cv.draw_rect(Rect2(pos.x, pos.y, T, 1), rim)
+		cv.draw_rect(Rect2(pos.x, pos.y + 1, T, 1), Color(0, 0, 0, 0.12))
 	if not dn:
-		draw_rect(Rect2(pos.x, pos.y + T - 3, T, 2), lip)
-		draw_rect(Rect2(pos.x, pos.y + T - 1, T, 1), rim)
+		cv.draw_rect(Rect2(pos.x, pos.y + T - 3, T, 2), lip)
+		cv.draw_rect(Rect2(pos.x, pos.y + T - 1, T, 1), rim)
 	if not lf:
-		draw_rect(Rect2(pos.x, pos.y, 1, T), rim)
+		cv.draw_rect(Rect2(pos.x, pos.y, 1, T), rim)
 	if not rt:
-		draw_rect(Rect2(pos.x + T - 1, pos.y, 1, T), rim)
+		cv.draw_rect(Rect2(pos.x + T - 1, pos.y, 1, T), rim)
 	# Grasbüschel hängen an den Außenecken über den Rand
 	var gc := Color(0.42, 0.68, 0.3)
 	if not up and not lf:
-		draw_rect(Rect2(pos.x, pos.y, 2, 1), gc)
-		draw_rect(Rect2(pos.x, pos.y, 1, 2), gc)
+		cv.draw_rect(Rect2(pos.x, pos.y, 2, 1), gc)
+		cv.draw_rect(Rect2(pos.x, pos.y, 1, 2), gc)
 	if not up and not rt:
-		draw_rect(Rect2(pos.x + T - 2, pos.y, 2, 1), gc)
-		draw_rect(Rect2(pos.x + T - 1, pos.y, 1, 2), gc)
+		cv.draw_rect(Rect2(pos.x + T - 2, pos.y, 2, 1), gc)
+		cv.draw_rect(Rect2(pos.x + T - 1, pos.y, 1, 2), gc)
 	if not dn and not lf:
-		draw_rect(Rect2(pos.x, pos.y + T - 2, 1, 2), gc)
+		cv.draw_rect(Rect2(pos.x, pos.y + T - 2, 1, 2), gc)
 	if not dn and not rt:
-		draw_rect(Rect2(pos.x + T - 1, pos.y + T - 2, 1, 2), gc)
+		cv.draw_rect(Rect2(pos.x + T - 1, pos.y + T - 2, 1, 2), gc)
 
 
 func _draw_crop(i: int, pos: Vector2) -> void:
@@ -15465,31 +15907,30 @@ func _draw() -> void:
 		x1 = mini(x1, GH.end.x - 1)
 		y0 = maxi(y0, GH.position.y)
 		y1 = mini(y1, GH.end.y - 1)
-	for ty in range(y0, y1 + 1):
-		for tx in range(x0, x1 + 1):
-			_draw_ground(tx, ty)
-	if area == "glass":
-		_draw_gh_wall()
-	if area == "glass":
-		pass
-	elif not indoor and not dun:
+	var cached: bool = gc_cached_area()
+	if not cached:
 		for ty in range(y0, y1 + 1):
 			for tx in range(x0, x1 + 1):
-				var ed := 99
-				if area == "town":
-					ed = mini(mini(ty - 6, H - 7 - ty), W - 1 - tx)
-				else:
-					ed = mini(mini(tx, ty), FH - 1 - ty)
-				if ed < 7 and ground[ty * W + tx] != G_WATER:
-					draw_rect(Rect2(tx * T, ty * T, T, T), Color(0.02, 0.14, 0.07, float(7 - ed) / 7.0 * 0.5))
-	if not indoor and not dun and area != "glass":
-		_draw_ground_macro(view)
-		_draw_grass_blades(x0, x1, y0, y1)
-	for ty in range(y0, y1 + 1):
-		for tx in range(x0, x1 + 1):
-			if fert.has(ty * W + tx):
-				_draw_fert(ty * W + tx, Vector2(tx * T, ty * T))
-			_draw_crop(ty * W + tx, Vector2(tx * T, ty * T))
+				_draw_ground(tx, ty)
+	if area == "glass":
+		_draw_gh_wall()
+	# Acker-Früchte: nur bearbeitete Felder im Bild (statt alle Kacheln)
+	var vis_w: Array = []
+	for wi in worked:
+		var wtx: int = int(wi) % W
+		var wty: int = int(wi) / W
+		if wtx >= x0 and wtx <= x1 and wty >= y0 and wty <= y1:
+			vis_w.append(int(wi))
+	for fk in fert.keys():
+		var fi := int(fk)
+		if not vis_w.has(fi) and fi % W >= x0 and fi % W <= x1 and fi / W >= y0 and fi / W <= y1:
+			vis_w.append(fi)
+	vis_w.sort()
+	for wi2 in vis_w:
+		var cpos := Vector2((wi2 % W) * T, (wi2 / W) * T)
+		if fert.has(wi2):
+			_draw_fert(wi2, cpos)
+		_draw_crop(wi2, cpos)
 
 	if not indoor and area != "glass":
 		_draw_reflections(view)

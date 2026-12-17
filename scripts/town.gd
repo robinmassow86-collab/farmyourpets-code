@@ -1470,8 +1470,42 @@ func in_view(d: Dictionary, view: Rect2) -> bool:
 			and p.y < view.end.y + 40.0
 
 
-func collect(view: Rect2, ents: Array) -> void:
+## Requisiten nach 256-px-Feldern einsortiert (schnelles Sammeln fürs Bild); neu bei Änderung der Liste
+var _pbuck := {}
+var _pbuck_n := -1
+var _pbuck_first: Dictionary
+
+
+func _prop_buckets() -> void:
+	_pbuck.clear()
+	_pbuck_n = props.size()
+	_pbuck_first = props[0] if not props.is_empty() else {}
 	for n in props.size():
+		var d: Dictionary = props[n]
+		var p: Vector2 = d["p"]
+		var t: Texture2D = d["t"]
+		var w := float(d["fw"]) if d.has("fw") else (float(t.get_width()) if t != null else 16.0)
+		var h := float(t.get_height()) if t != null else 16.0
+		for by in range(floori(p.y / 256.0), floori((p.y + h + 40.0) / 256.0) + 1):
+			for bx in range(floori(p.x / 256.0), floori((p.x + w) / 256.0) + 1):
+				var k := Vector2i(bx, by)
+				if not _pbuck.has(k):
+					_pbuck[k] = []
+				(_pbuck[k] as Array).append(n)
+
+
+func collect(view: Rect2, ents: Array) -> void:
+	if _pbuck_n != props.size() or (not props.is_empty() and not is_same(_pbuck_first, props[0])):
+		_prop_buckets()
+	var seen := {}
+	var cand: Array = []
+	for by in range(floori(view.position.y / 256.0) - 1, floori(view.end.y / 256.0) + 1):
+		for bx in range(floori(view.position.x / 256.0), floori(view.end.x / 256.0) + 1):
+			for n0 in _pbuck.get(Vector2i(bx, by), []):
+				if not seen.has(n0):
+					seen[n0] = true
+					cand.append(n0)
+	for n in cand:
 		var d: Dictionary = props[n]
 		if d.has("b") and built.has(d["b"]) and not bool(built[d["b"]]):
 			continue

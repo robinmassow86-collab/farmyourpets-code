@@ -1909,6 +1909,17 @@ func _draw_strikes() -> void:
 
 func _update_enemy(e: Dictionary, delta: float) -> void:
 	e["ft"] = float(e["ft"]) + delta
+	# Schlafende Gegner weit weg von allen Spielern: nichts berechnen (große Höhlen bleiben flüssig)
+	if str(e["st"]) == "idle" and not e["boss"] and float(e["flash"]) <= 0.0:
+		var ep: Vector2 = e["p"]
+		var far := ep.distance_squared_to(g.player) > 380.0 * 380.0
+		if far:
+			for rp in _party:
+				if ep.distance_squared_to(rp[1]) < 380.0 * 380.0:
+					far = false
+					break
+		if far:
+			return
 	e["flash"] = maxf(0.0, float(e["flash"]) - delta)
 	if e.has("slow"):
 		e["slow"] = maxf(0.0, float(e["slow"]) - delta)
@@ -2144,7 +2155,7 @@ func _player_hit() -> void:
 	var reach: float = w["reach"]
 	var dmg: float = g.weapon_dmg(g.weapon)
 	var crit_hit := false
-	if randf() < float(w.get("crit", 0.0)) + g.gear.crit_bonus(g.weapon):
+	if randf() < float(w.get("crit", 0.0)) + g.gear.crit_bonus(g.weapon) + g.klassen.crit_bonus():
 		dmg *= 2.0
 		crit_hit = true
 		g._float_text("Kritisch!")
@@ -2367,6 +2378,7 @@ func _damage_enemy(e: Dictionary, dmg: float, dir: Vector2, silent: bool = false
 		# Aufwertsteine, Edelsteine, Runen, Dracheneier
 		if not KINDS[e["kind"]].has("peaceful"):
 			g.gear.roll_drop(pos, ore_level() + (20 if g.gruft2d else 0), bool(e.get("elite", false)), bool(e["boss"]))
+			g.klassen.roll_card(pos, bool(e.get("elite", false)), bool(e["boss"]))
 			if e["boss"] and g.gruft2d:
 				g.gear.roll_wings("kristall", 0.1)
 				if sub >= 30:
