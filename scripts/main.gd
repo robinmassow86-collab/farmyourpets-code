@@ -1115,7 +1115,7 @@ var sfx_var := {}
 var _last_var := {}
 const SFX_VARS := {"select": 4, "hover": 2, "nope": 3, "menu": 3, "back": 3, "confirm": 3, "stone": 5, "chop": 5, "harvest": 4,
 	"hatch": 4, "buy": 3, "coin": 3, "page": 2, "boom": 3, "powerup": 3, "water": 3, "dig": 2, "plant": 3, "robohit": 5,
-	"laser": 4, "levelup": 2, "quest": 2, "bird": 2, "bell": 2, "book_open": 1}
+	"laser": 4, "levelup": 2, "quest": 2, "bird": 1, "bell": 2, "book_open": 1, "step1": 2, "step2": 2, "thunder": 1}
 
 
 func _play(sound: String, vol: float = 0.0, pitch: float = 1.0) -> void:
@@ -2738,9 +2738,19 @@ func guide_list(cat: int) -> Array:
 				"Beute-Drachen sammeln in Höhlen Beute ein und geben einen Bonus. Sie schlüpfen aus Dracheneiern.",
 				"Seltene Flügel bringen Bosse, die Gruft - und die erste Waffe auf +20."]},
 			{"t": "Klassen und Fertigkeiten", "icon": "", "lines": ["Ab Heldenstufe 5: Menü -> Klasse. Ritter, Magier, Jäger oder Heiler.",
-				"Jede Klasse hat 3 Fertigkeiten auf U, O und L (oder Umschalt + 1/2/3). Sie kosten Mana und laden nach.",
-				"Heiler machen Schaden, heilen aber auch sich und Mitspieler in der Nähe und segnen die Gruppe.",
-				"Die erste Wahl ist kostenlos, ein Wechsel kostet 300 Münzen."]},
+				"Jede Klasse hat 12 Fertigkeiten (8 aktive, 4 passive), jede bis Stufe 20. Pro Heldenstufe gibt es 1 Fertigkeitspunkt.",
+				"Es reicht nie für alles - entscheide dich! Der Vergessenstrank (Klasse-Seite) gibt alle Punkte zurück.",
+				"Heiler machen Schaden, heilen aber auch Mitspieler und schützen und segnen die Gruppe."]},
+			{"t": "Skillkarten", "icon": "", "lines": ["Monster lassen manchmal Skillkarten fallen (Elite und Bosse öfter).",
+				"2 gleiche Karten mit gleichem Plus ergeben eine Karte +1 - bis +10.",
+				"Eine eingesetzte Karte verstärkt ihre Fertigkeit: +10 % bei +0 bis +70 % bei +10."]},
+			{"t": "Steuerung im Kampf", "icon": "", "lines": ["Tab wechselt zwischen Kampfleiste und Werkzeugleiste (Wildnis und Höhlen: Kampfleiste).",
+				"Kampfleiste: 1 Angriff, 2-7 Fertigkeiten, 8 Heiltrank, 9 Manatrank, 0 Heimkehr. Q/R wechselt die Waffe.",
+				"Linksklick auf den Boden: hinlaufen. Gedrückt halten: folgt der Maus. Klick auf Gegner: angreifen, auf Baum/Stein: abbauen.",
+				"Leertaste: Ausweichrolle (kurz unverwundbar). Rechte Maustaste: Blocken."]},
+			{"t": "Monster-Abarten", "icon": "", "lines": ["Jede kämpfende Monsterart hat 9 Abarten: Wild-, Frost-, Glut-, Gift-, Schatten-, Kristall-, Sturm-, Blut- und Ur-.",
+				"Je weiter weg vom Tor und je tiefer in Höhlen, desto stärkere Abarten - mit mehr Leben, mehr Schaden und mehr Erfahrung.",
+				"Das Monsterbuch zählt jede Abart einzeln (über 400 Einträge)."]},
 			{"t": "Stufen bis 200", "icon": "", "lines": ["Der Held steigt bis Stufe 200 - je höher, desto langsamer.",
 				"Erfahrung gibt es für Monster, aber auch fürs Ernten, Kochen und Aufträge.",
 				"Je weiter weg vom Tor, desto stärker die Monster (Stufe steht über ihnen). Höhlen sind immer stärker als draußen."]},
@@ -2861,15 +2871,37 @@ func boss_kills(key: String) -> int:
 
 
 ## Zähler fürs Kapitel: [freigeschaltet, gesamt]
+## Abarten (Wild-, Frost-, Glut- ... Ur-): je kämpfende Art 9 Stück
+func variant_kinds() -> Array:
+	var out: Array = []
+	for k in MON_ORDER:
+		var info: Dictionary = dungeon.KINDS[k]
+		if not info.has("peaceful") and not info.has("mine"):
+			out.append(k)
+	return out
+
+
+func variants_found(k: String) -> Array:
+	var out: Array = []
+	for v in range(1, dungeon.VARIANTS.size()):
+		if int(stats.get("kv_%s@%d" % [k, v], 0)) > 0:
+			out.append(v)
+	return out
+
+
 func monster_progress() -> Array:
 	var have := 0
+	var tot := 0
+	for k in variant_kinds():
+		have += variants_found(k).size()
+		tot += dungeon.VARIANTS.size() - 1
 	for k in MON_ORDER:
 		if monster_kills(k) > 0:
 			have += 1
 	for b in BOSS_ORDER:
 		if boss_kills(str(b[0])) > 0:
 			have += 1
-	return [have, MON_ORDER.size() + BOSS_ORDER.size()]
+	return [have, MON_ORDER.size() + BOSS_ORDER.size() + tot]
 
 
 ## Pilz-Sammelalbum: Einträge fürs Buch
@@ -2996,6 +3028,12 @@ func monster_entries() -> Array:
 		lines.append(fund)
 		lines.append(str(MON_TEXT.get(k, "")))
 		lines.append("Besiegt: %d" % n)
+		if variant_kinds().has(k):
+			var vf := variants_found(k)
+			var vn: Array = []
+			for v in vf:
+				vn.append(str(dungeon.VARIANTS[v][1]).trim_suffix("-"))
+			lines.append("Abarten %d/%d: %s" % [vf.size(), dungeon.VARIANTS.size() - 1, ", ".join(vn) if not vn.is_empty() else "noch keine - weiter draußen und tiefer in Höhlen"])
 		lines.insert(mini(2, lines.size()), _tame_line(k, false))
 		out.append({"t": str(info["name"]), "icon": "mon:" + k, "lines": lines, "tamed": tamed_count(k, false), "tameable": _tame_line(k, false) != "Nicht zähmbar"})
 	for b in BOSS_ORDER:
@@ -10653,6 +10691,40 @@ func _demo_step() -> void:
 		elif f == 540:
 			print("KLASSE home area ", area, " dun ", dun, " hs ", home_scrolls, " bar ", combat_bar)
 			_demo_shot("kl4_home")
+	if OS.get_environment("DEMO_VARS") != "":
+		if f == 2:
+			_place_wild_spots()
+			day_time = DAY_LENGTH * 0.35
+			wildnis.enter()
+			hp_max = 500
+			hp = 500
+			hero.level = 120
+			player = wildnis.ORIGIN + Vector2(600 * 16, 40 * 16)
+			cam.position = player
+			cam.reset_smoothing()
+		elif f == 10:
+			wildnis.mobs.clear()
+			var kinds := ["wolf", "goblin", "skeleton", "slime", "spider"]
+			for v in dungeon.VARIANTS.size():
+				var m: Dictionary = wildnis._add_mob(kinds[v % kinds.size()], player + Vector2(-120 + (v % 5) * 60, -50 + (v / 5) * 70), false)
+				m["var"] = v
+				m["name"] = dungeon.variant_name(str(dungeon.KINDS[m["kind"]]["name"]), v)
+				m["speed"] = 0.0
+				m["st"] = "wander"
+		elif f == 30:
+			_demo_shot("var1_wild")
+			for m in wildnis.mobs.duplicate():
+				wildnis._kill(m)
+			print("VARS progress ", monster_progress())
+		elif f == 50:
+			_set_area("dungeon")
+			dungeon.area_lvl = 150
+			for e in dungeon.enemies:
+				e["var"] = randi() % dungeon.VARIANTS.size()
+			player = (dungeon.enemies[0]["p"] as Vector2) + Vector2(20, 0) if not dungeon.enemies.is_empty() else player
+		elif f == 70:
+			_demo_shot("var2_dun")
+			print("VARS dun ok")
 	if OS.get_environment("DEMO_WCAMP") != "":
 		if f == 2:
 			_place_wild_spots()

@@ -292,7 +292,7 @@ func update(delta: float) -> void:
 
 
 ## Ein Monster zeichnen (Begleiter oder im Monsterhof)
-func draw_monster(c: CanvasItem, kind: String, boss: bool, p: Vector2, flip: bool, moving: bool, ph: float, glow: float = 0.0, lv: int = 0) -> void:
+func draw_monster(c: CanvasItem, kind: String, boss: bool, p: Vector2, flip: bool, moving: bool, ph: float, glow: float = 0.0, lv: int = 0, mod: Color = Color(1, 1, 1, 1)) -> void:
 	var info: Dictionary = g.dungeon.KINDS[kind]
 	var an := "walk" if moving else "idle"
 	var key := "%s_%s" % [kind, an]
@@ -321,7 +321,7 @@ func draw_monster(c: CanvasItem, kind: String, boss: bool, p: Vector2, flip: boo
 	if joy > 0.0 and glow > 0.0:
 		bob = -absf(sin(ph * 12.0)) * 3.0
 	c.draw_set_transform(dp + Vector2(0, bob), 0.0, Vector2(fc * sc, sc))
-	c.draw_texture_rect_region(tx, Rect2(-Vector2(float(info["ax"]), float(info["ay"])), Vector2(fw, fh)), Rect2(f * fw, 0, fw, fh))
+	c.draw_texture_rect_region(tx, Rect2(-Vector2(float(info["ax"]), float(info["ay"])), Vector2(fw, fh)), Rect2(f * fw, 0, fw, fh), mod)
 	c.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 

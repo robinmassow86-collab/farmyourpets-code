@@ -71,6 +71,36 @@ const GLOW_FOREST := {
 	"desert": [["bonefire", Color(1.0, 0.55, 0.2)], ["rockspire", Color(0, 0, 0, 0)], ["statue", Color(0, 0, 0, 0)], ["crys_bg2", Color(1.0, 0.7, 0.3)]],
 	"graveyard": [["crys_bgv", Color(0.7, 0.5, 1.0)], ["statue", Color(0, 0, 0, 0)], ["bonefire", Color(0.6, 0.7, 1.0)], ["rockspire", Color(0, 0, 0, 0)]],
 }
+## Monster-Varianten (MMO-Gebiete): je Grundart 9 Abarten, stärker und anders gefärbt.
+## [Kennung, Vorsilbe, Farbe, Leben x, Schaden +, EP x]
+const VARIANTS := [
+	["", "", Color(1, 1, 1, 1), 1.0, 0, 1.0],
+	["wild", "Wild-", Color(1.0, 0.82, 0.68, 1), 1.15, 0, 1.1],
+	["frost", "Frost-", Color(0.62, 0.84, 1.25, 1), 1.3, 1, 1.2],
+	["glut", "Glut-", Color(1.3, 0.72, 0.5, 1), 1.35, 1, 1.25],
+	["gift", "Gift-", Color(0.68, 1.22, 0.55, 1), 1.4, 1, 1.3],
+	["schatten", "Schatten-", Color(0.58, 0.48, 0.85, 1), 1.55, 1, 1.4],
+	["kristall", "Kristall-", Color(0.8, 1.15, 1.3, 1), 1.7, 2, 1.5],
+	["sturm", "Sturm-", Color(1.2, 1.2, 0.62, 1), 1.85, 2, 1.6],
+	["blut", "Blut-", Color(1.25, 0.45, 0.48, 1), 2.0, 2, 1.75],
+	["ur", "Ur-", Color(1.1, 0.95, 1.3, 1), 2.4, 3, 2.0],
+]
+
+
+## Abart für eine Gebietsstufe: alle 20 Stufen eine neue (mit etwas Zufall)
+static func variant_for(lvl: int, h: int) -> int:
+	var v := clampi((lvl - 1) / 20, 0, VARIANTS.size() - 1)
+	if v > 0 and h % 10 < 3:
+		v -= 1
+	return v
+
+
+static func variant_name(base: String, v: int) -> String:
+	if v <= 0:
+		return base
+	return str(VARIANTS[v][1]) + base
+
+
 const KINDS := {
 	"goblin": {"hp": 4.0, "dmg": 1, "speed": 40.0, "sight": 100.0, "reach": 17.0, "hitf": 5, "name": "Goblin",
 		"fw": 96, "fh": 64, "ax": 48.0, "ay": 41.0, "ds": 1.0, "afps": 12.0, "lift": 0.0},
@@ -1263,11 +1293,15 @@ func _spawn_enemy(kind: String, pos: Vector2, boss: bool) -> void:
 		sc *= 1.25
 	var lvl: int = clampi(area_lvl + randi() % 3 + (3 if elite else 0) + (5 if boss else 0), 1, 215)
 	hp *= 1.0 + float(lvl - 1) * 0.12
+	var vi := 0
+	if not boss and not info.has("peaceful") and not info.has("mine"):
+		vi = variant_for(lvl + 10, randi())
+		hp *= float(VARIANTS[vi][3])
 	if not boss and not info.has("peaceful") and not _respawning:
 		mob_total += 1
 	enemies.append({"p": pos, "kind": kind, "hp": hp, "max": hp, "st": "idle", "ft": randf() * 2.0, "face": 1.0,
 			"cd": 0.0, "boss": boss, "sc": sc, "speed": spd, "kv": Vector2.ZERO, "hit": false, "flash": 0.0,
-			"dmg_add": lvl / 8, "elite": elite, "id": _eid, "lvl": lvl, "home": pos})
+			"dmg_add": lvl / 8 + int(VARIANTS[vi][4]), "elite": elite, "id": _eid, "lvl": lvl, "home": pos, "var": vi})
 	_eid += 1
 
 
@@ -2061,7 +2095,7 @@ func net_packet() -> Array:
 	for e in enemies:
 		var p: Vector2 = e["p"]
 		el.append([int(e.get("id", -1)), str(e["kind"]), snappedf(p.x, 0.1), snappedf(p.y, 0.1), snappedf(float(e["hp"]), 0.01),
-				float(e["max"]), str(e["st"]), float(e["face"]), float(e["sc"]), bool(e["boss"]), bool(e.get("elite", false)), snappedf(float(e["ft"]), 0.01)])
+				float(e["max"]), str(e["st"]), float(e["face"]), float(e["sc"]), bool(e["boss"]), bool(e.get("elite", false)), snappedf(float(e["ft"]), 0.01), int(e.get("var", 0)), int(e.get("lvl", area_lvl))])
 	var sl: Array = []
 	for sh in shots:
 		var sp: Vector2 = sh["p"]
@@ -2097,6 +2131,9 @@ func net_apply(pk: Array) -> void:
 			e = {"p": Vector2(float(a[2]), float(a[3])), "kind": kind, "hp": hp, "max": float(a[5]), "st": str(a[6]), "ft": float(a[11]),
 					"face": float(a[7]), "cd": 0.0, "boss": bool(a[9]), "sc": float(a[8]), "speed": float(KINDS[kind]["speed"]),
 					"kv": Vector2.ZERO, "hit": false, "flash": 0.0, "dmg_add": int(depth - 1) / 15, "elite": bool(a[10]), "id": id}
+			if a.size() > 13:
+				e["var"] = int(a[12])
+				e["lvl"] = int(a[13])
 			enemies.append(e)
 			continue
 		if e["st"] == "dead":
@@ -2385,7 +2422,9 @@ func _damage_enemy(e: Dictionary, dmg: float, dir: Vector2, silent: bool = false
 					g.gear.roll_wings("phoenix", 0.05)
 		g._stat_add("kills", 1)
 		g.stats["kill_" + str(e["kind"])] = int(g.stats.get("kill_" + str(e["kind"]), 0)) + 1
-		var xpv := int(float(g.wildnis.xp_for(int(e.get("lvl", area_lvl)), g.hero.level, bool(e.get("elite", false)), bool(e["boss"]))) * 1.25)
+		var xpv := int(float(g.wildnis.xp_for(int(e.get("lvl", area_lvl)), g.hero.level, bool(e.get("elite", false)), bool(e["boss"]))) * 1.25 * float(VARIANTS[int(e.get("var", 0))][5]))
+		if int(e.get("var", 0)) > 0:
+			g._stat_add("kv_%s@%d" % [str(e["kind"]), int(e["var"])], 1)
 		if KINDS[e["kind"]].has("peaceful"):
 			xpv = maxi(1, xpv / 5)
 		g.hero.gain_xp(xpv)
@@ -3438,6 +3477,8 @@ func _draw_enemy(e: Dictionary) -> void:
 			mod = Color(1.0, 0.72, 0.72, 1.0) if e["kind"] == "goblin" else Color(0.8, 0.85, 1.25, 1.0)
 	elif e["kind"] == "slime" and theme == 3:
 		mod = Color(0.7, 0.9, 1.3, 1.0)
+	if int(e.get("var", 0)) > 0:
+		mod = mod * (VARIANTS[int(e["var"])][2] as Color)
 	if e.get("elite", false) and st != "dead":
 		mod = Color(1.35, 1.15, 0.6, 1.0)
 	if float(e.get("slow", 0.0)) > 0.0:
@@ -3464,8 +3505,11 @@ func _draw_enemy(e: Dictionary) -> void:
 		var lc := Color(0.65, 0.65, 0.7) if dlv < -8 else (Color(1, 1, 1) if dlv <= 2 else (Color(1.0, 0.7, 0.3) if dlv <= 8 else Color(1.0, 0.35, 0.3)))
 		var f3: Font = g.hud.world_font()
 		var ly := p.y - (36.0 if not e["boss"] else 52.0) * sc
-		g.draw_string_outline(f3, Vector2(p.x - 20, ly), "Lv %d" % ml, HORIZONTAL_ALIGNMENT_CENTER, 40, 7, 2, Color(0, 0, 0, 0.7))
-		g.draw_string(f3, Vector2(p.x - 20, ly), "Lv %d" % ml, HORIZONTAL_ALIGNMENT_CENTER, 40, 7, lc)
+		var lt := "Lv %d" % ml
+		if int(e.get("var", 0)) > 0 and not e["boss"]:
+			lt += " " + variant_name(str(KINDS[e["kind"]]["name"]), int(e["var"]))
+		g.draw_string_outline(f3, Vector2(p.x - 50, ly), lt, HORIZONTAL_ALIGNMENT_CENTER, 100, 7, 2, Color(0, 0, 0, 0.7))
+		g.draw_string(f3, Vector2(p.x - 50, ly), lt, HORIZONTAL_ALIGNMENT_CENTER, 100, 7, lc)
 	if st != "dead" and float(e["hp"]) < float(e["max"]) and not e["boss"]:
 		var w := 16.0
 		var by := p.y - 30.0 * sc

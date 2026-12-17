@@ -1064,6 +1064,19 @@ var ground_ver := 0
 
 
 func draw_chunk_over(c: CanvasItem, gx0: int, gy0: int, gx1: int, gy1: int) -> void:
+	# Schneewehen: weiche, runde hellere und dunklere Flecken über den Kachelgrenzen
+	for ty in range(gy0, gy1 + 1):
+		for tx in range(gx0, gx1 + 1):
+			if kind_at(tx, ty) != SN:
+				continue
+			var w := n_warp.get_noise_2d(tx * 3.0, ty * 3.0)
+			var cc := ORIGIN + Vector2(tx * T + 8, ty * T + 8)
+			if w > 0.15:
+				var a2 := 0.13 * minf(1.0, (w - 0.15) * 3.0)
+				c.draw_circle(cc, 12.0, Color(1, 1, 1, a2))
+				c.draw_circle(cc, 7.0, Color(1, 1, 1, a2))
+			elif w < -0.25:
+				c.draw_circle(cc, 12.0, Color(0.55, 0.65, 0.85, 0.07))
 	g.draw_ground_macro_on(c, Rect2(ORIGIN + Vector2(gx0 * T, gy0 * T), Vector2((gx1 - gx0 + 1) * T, (gy1 - gy0 + 1) * T)))
 
 
@@ -1711,10 +1724,15 @@ func _add_mob(kind: String, p: Vector2, boss: bool, nest_key: String = "", bname
 	var hp: float = float(info["hp"]) * (1.0 + float(lvl - 1) * 0.1) * (10.0 if boss else 1.0)
 	if elite:
 		hp *= 2.0
+	var vi := 0
+	if int(info["dmg"]) > 0 and not boss:
+		vi = g.dungeon.variant_for(lvl, randi())
+		hp *= float(g.dungeon.VARIANTS[vi][3])
 	var m := {"kind": kind, "p": p, "hp": hp, "maxhp": hp, "st": "wander", "to": p, "wait": randf_range(0.5, 2.5), "flip": randf() < 0.5,
 		"ph": randf() * 10.0, "atk": 0.0, "hurt": 0.0, "moving": false, "boss": boss, "elite": elite, "dt": 0.0,
 		"dmg": maxi(int(info["dmg"]), 0) + (lvl / 9 if int(info["dmg"]) > 0 else 0) + (2 if boss else 0) + (1 if elite else 0), "lvl": lvl,
-		"speed": float(info["speed"]) * (0.85 if boss else 1.0), "peace": int(info["dmg"]) == 0, "name": bname if bname != "" else str(info["name"])}
+		"speed": float(info["speed"]) * (0.85 if boss else 1.0), "peace": int(info["dmg"]) == 0, "name": bname if bname != "" else g.dungeon.variant_name(str(info["name"]), vi), "var": vi}
+	m["dmg"] = int(m["dmg"]) + int(g.dungeon.VARIANTS[vi][4])
 	if nest_key != "":
 		m["nest"] = nest_key
 		m["home"] = p
@@ -1917,7 +1935,7 @@ func mob_packet() -> Array:
 		var fl := (1 if bool(m["boss"]) else 0) | (2 if bool(m["elite"]) else 0) | (4 if bool(m["peace"]) else 0) | (8 if bool(m["moving"]) else 0) \
 			| (16 if bool(m["flip"]) else 0) | (32 if m["st"] == "dead" else 0)
 		out.append([str(m["id"]), str(m["kind"]), snappedf((m["p"] as Vector2).x, 0.1), snappedf((m["p"] as Vector2).y, 0.1),
-			snappedf(float(m["hp"]), 0.1), float(m["maxhp"]), fl, str(m["name"]) if bool(m["boss"]) else "", snappedf(float(m["hurt"]), 0.1), int(m.get("lvl", 1))])
+			snappedf(float(m["hp"]), 0.1), float(m["maxhp"]), fl, str(m["name"]) if bool(m["boss"]) else "", snappedf(float(m["hurt"]), 0.1), int(m.get("lvl", 1)), int(m.get("var", 0))])
 		if out.size() >= 40:
 			break
 	return out
@@ -1951,6 +1969,10 @@ func coop_mobs(peer: int, pk: Array) -> void:
 		m["hurt"] = maxf(float(m.get("hurt", 0.0)), float(ea[8]))
 		if ea.size() > 9:
 			m["lvl"] = int(ea[9])
+		if ea.size() > 10:
+			m["var"] = int(ea[10])
+			if not m["boss"]:
+				m["name"] = g.dungeon.variant_name(str(g.dungeon.KINDS.get(str(ea[1]), {}).get("name", "")), int(ea[10]))
 		lst.append(m)
 	rmobs[peer] = lst
 	rmobs_t[peer] = 0.0
@@ -1978,6 +2000,8 @@ func _kill(m: Dictionary) -> void:
 	var p: Vector2 = m["p"]
 	var kind: String = m["kind"]
 	g.fxe("kill", p, 0.7)
+	if int(m.get("var", 0)) > 0:
+		g._stat_add("kv_%s@%d" % [kind, int(m["var"])], 1)
 	if not bool(m["peace"]):
 		g.klassen.roll_card(p, bool(m.get("elite", false)), bool(m.get("boss", false)))
 	if bool(m["peace"]):
@@ -2029,7 +2053,7 @@ func _kill(m: Dictionary) -> void:
 		g._stat_add("wildbosse", 1)
 	elif cbonus > 0:
 		g._say("Kette x%d! +%d Bonusmünzen" % [chain_n, cbonus])
-	g.hero.gain_xp(int(float(xp_for(int(m.get("lvl", 1)), g.hero.level, bool(m["elite"]), bool(m["boss"]))) * (1.0 + minf(float(chain_n), 25.0) * 0.02)))
+	g.hero.gain_xp(int(float(xp_for(int(m.get("lvl", 1)), g.hero.level, bool(m["elite"]), bool(m["boss"]))) * (1.0 + minf(float(chain_n), 25.0) * 0.02) * float(g.dungeon.VARIANTS[int(m.get("var", 0))][5])))
 	if m.has("camp"):
 		g._stat_add("lager", 1)
 	g._stat_add("kills", 1)
@@ -2050,7 +2074,7 @@ func _draw_mob(m: Dictionary) -> void:
 	g.draw_set_transform(Vector2.ZERO)
 	if float(hurt) > 2.3:
 		g.draw_circle(lp + Vector2(0, -8), 8.0, Color(1, 1, 1, 0.35))
-	g.tame.draw_monster(g, str(m["kind"]), bool(m["boss"]), lp, bool(m["flip"]), bool(m["moving"]), float(m["ph"]), 0.0, 0)
+	g.tame.draw_monster(g, str(m["kind"]), bool(m["boss"]), lp, bool(m["flip"]), bool(m["moving"]), float(m["ph"]), 0.0, 0, g.dungeon.VARIANTS[int(m.get("var", 0))][2])
 	if bool(m["elite"]):
 		g.draw_arc(lp + Vector2(0, 1), 9.0, 0.0, TAU, 18, Color(1.0, 0.8, 0.3, 0.6), 1.0)
 	# Lebensbalken
@@ -2069,8 +2093,9 @@ func _draw_mob(m: Dictionary) -> void:
 		var lc := Color(0.65, 0.65, 0.7) if dl < -8 else (Color(1, 1, 1) if dl <= 2 else (Color(1.0, 0.7, 0.3) if dl <= 8 else Color(1.0, 0.35, 0.3)))
 		var f3: Font = g.hud.world_font()
 		var ly := lp.y - (36.0 if float(m["hp"]) < float(m["maxhp"]) else 32.0)
-		g.draw_string_outline(f3, Vector2(lp.x - 20, ly), "Lv %d" % ml, HORIZONTAL_ALIGNMENT_CENTER, 40, 7, 2, Color(0, 0, 0, 0.7))
-		g.draw_string(f3, Vector2(lp.x - 20, ly), "Lv %d" % ml, HORIZONTAL_ALIGNMENT_CENTER, 40, 7, lc)
+		var lt := "Lv %d %s" % [ml, str(m["name"])] if int(m.get("var", 0)) > 0 or bool(m["elite"]) else "Lv %d" % ml
+		g.draw_string_outline(f3, Vector2(lp.x - 50, ly), lt, HORIZONTAL_ALIGNMENT_CENTER, 100, 7, 2, Color(0, 0, 0, 0.7))
+		g.draw_string(f3, Vector2(lp.x - 50, ly), lt, HORIZONTAL_ALIGNMENT_CENTER, 100, 7, lc)
 
 
 func draw_pops() -> void:
@@ -2329,14 +2354,9 @@ func _night_amt() -> float:
 
 
 func _draw_snow_tile(pos: Vector2, tx: int, ty: int, h: int) -> void:
-	var sh := 0.94 + float(h % 7) * 0.008
+	var sh := 0.975 + float(h % 7) * 0.003
 	cv.draw_rect(Rect2(pos, Vector2(T, T)), Color(0.86 * sh, 0.9 * sh, 0.98 * sh))
-	# Schneewehen: weiche hellere und dunklere Flecken
-	var w := n_warp.get_noise_2d(tx * 3.0, ty * 3.0)
-	if w > 0.15:
-		cv.draw_rect(Rect2(pos, Vector2(T, T)), Color(1, 1, 1, 0.35 * minf(1.0, (w - 0.15) * 3.0)))
-	elif w < -0.25:
-		cv.draw_rect(Rect2(pos, Vector2(T, T)), Color(0.55, 0.65, 0.85, 0.18))
+
 	if h % 3 == 0:
 		cv.draw_rect(Rect2(pos + Vector2(3 + h % 9, 4 + (h >> 4) % 9), Vector2(3, 1)), Color(0.72, 0.78, 0.92, 0.7))
 	if h % 5 == 1:
