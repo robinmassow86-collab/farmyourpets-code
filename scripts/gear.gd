@@ -711,12 +711,12 @@ func draw_plus_glow(c: CanvasItem, hand: Vector2, ang: float, sc: float, tx: Tex
 	var col := plus_col(l, t)
 	var pul := 0.7 + 0.3 * sin(t * (4.0 + k * 4.0))
 	var dirv := Vector2.from_angle(ang)
-	var spread := 1.0 + k * 2.2
+	var spread := 1.0 + k * 1.4
 	var na := 8 if l >= 10 else 4
 	for i in na:
 		var o := Vector2.from_angle(TAU * float(i) / float(na)) * spread
 		c.draw_set_transform(hand + o, ang + PI * 0.25, Vector2(sc, sc) * (1.0 + k * 0.15))
-		c.draw_texture_rect(tx, Rect2(-4, -28, 32, 32), false, Color(col.r, col.g, col.b, (0.12 + 0.24 * k) * pul))
+		c.draw_texture_rect(tx, Rect2(-4, -28, 32, 32), false, Color(col.r, col.g, col.b, (0.1 + 0.2 * k) * pul))
 	c.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# weiches Licht entlang der Klinge
 	for i in 5:

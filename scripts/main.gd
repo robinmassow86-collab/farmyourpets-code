@@ -9862,6 +9862,9 @@ func _demo_step() -> void:
 			get_tree().quit()
 		return
 	if OS.get_environment("DEMO_FORGE") != "":
+		if f > 176 and f < 285:
+			face = Vector2(1, 0)
+			face_left = false
 		if f == 2:
 			coins = 90000
 			forage["juwel"] = 200
@@ -9914,6 +9917,7 @@ func _demo_step() -> void:
 			hp_max = 200
 			hp = 200
 			wlv["flamme"] = 5
+
 		elif f == 200:
 			_demo_shot("fo6_p5")
 			wlv["flamme"] = 10
