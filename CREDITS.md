@@ -103,3 +103,8 @@ Cozy Farm UI Sounds Lite (Menü-, Klick-, Ernte-, Auftragsklänge; CC0, u. a. Ke
 - Frostnova und Schildwall: **Pixel Art VFX - Frost Knight (Free)** - Frostwindz; Heiliges Licht und Segen: **Pixel Art VFX - Vampire (Free)** - Frostwindz (umgefärbt), `tools/make_fx2.py`.
 - Heilung: **Holy VFX 02**; Giftpfeil: **Acid VFX 01**; Pfeilregen: **Dark VFX 1**.
 - Wirbelschlag, Meteor, Feuerball-Einschlag, Schildstoß, Mehrfachschuss: vorhandene Effekte (Elden Ring / Rad, Gigapack). Geschosse selbst gezeichnet.
+
+## MMO-Kampf, Klänge, Schrift (v1.7.14)
+- Skill-Effekte (Schwertkombo, Wirbel, Schildstoß, Barriere, Krater, Berserker, Hammer, Feuerball-Einschlag, Kettenblitz, Meteor, Blizzard, Manaschild, Arkane Explosion, Pfeil-Einschlag, Dornenwall, Windklinge, Eile, Blitzschlag, Göttliche Strafe, Schutzblase, Regeneration, Heiligtum, Himmelsstrahl, Gift, Bodenstoß, Blinzeln, Zauberkreis, Aufwärtspfeil, Edelstein, Schlag): **PVFX Foundry - Thirteen Spritesheets** (CC0), `tools/make_fx3.py`.
+- Klänge: nur natürliche Aufnahmen und echte Instrumente (Klavier, Vibraphon, Spieluhr, Xylophon) aus **400 Sounds Pack**, **96 Extra SFX** und **Cozy Farm UI Sounds LITE**, `tools/make_sfx_vars.py` - keine 8-Bit-Töne mehr.
+- Schrift: **Inter** von Rasmus Andersson (SIL Open Font License 1.1).
