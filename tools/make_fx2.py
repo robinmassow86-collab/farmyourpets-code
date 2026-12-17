@@ -85,6 +85,14 @@ FX = {
     "fw5": ("dir", f"{IMP}/VFX5/COLOR/Frames", None),
     "fw6": ("dir", f"{IMP}/VFX6/COLOR/Frames", None),
     "fw7": ("dir", f"{IMP}/VFX7/COLOR/Frames", None),
+    # Klassen-Fertigkeiten (v1.7.13): Frost Knight / Vampire (Frostwindz), Holy VFX 02, Acid VFX, Dark VFX 1
+    "frostnova": ("dir", f"{packs}/Pixel_Art_VFX_-_Frost_Knight_-_FREE_Version/VFX2/frames", None),
+    "healring": ("dir", f"{packs}/Holy_VFX_02/Holy VFX 02/Separated Frames", None),
+    "acid": ("dir", f"{packs}/Acid_VFX_01_-_02/Acid VFX 01 - 02/Acid VFX 1/Separated Frames", None),
+    "darkrain": ("dir", f"{packs}/Dark_VFX_1/Dark VFX 1/Separeted frames", None),
+    "bulwark": ("dir", f"{packs}/Pixel_Art_VFX_-_Frost_Knight_-_FREE_Version/VFX1/frames", ("tint", (1.0, 0.8, 0.4))),
+    "blessing": ("dir", f"{packs}/Pixel_Art_VFX_-_Vampire_-_FREE_Version/VFX3/Frames", ("tint", (1.0, 0.95, 0.6))),
+    "lightburst": ("dir", f"{packs}/Pixel_Art_VFX_-_Vampire_-_FREE_Version/VFX1/Frames", ("tint", (1.0, 0.85, 0.45))),
 }
 
 

@@ -3,8 +3,8 @@ extends RefCounted
 ## Gegner: Sunnyside World (Daniel Diggle). Waffen-Icons: Raven Fantasy Icons.
 
 const T := 16
-const DW := 62
-const DH := 44
+const DW := 110
+const DH := 76
 const ORIGIN := Vector2(-9000.0, -9000.0)
 const FR := Vector2(96.0, 64.0)
 const ANC := Vector2(48.0, 41.0)
@@ -595,6 +595,11 @@ var _party: Array = []      # [[Peer, Position]] der Mitspieler in derselben Ebe
 var _master := true         # steuere ich die Gegner dieser Ebene?
 var _master_id := 0
 var lvl_t := 0.0            # Sekunden in dieser Ebene
+## Stufe der Höhle: immer stärker als die Wildnis draußen. Wird beim Erzeugen gesetzt (wild_lvl von außen für Wildnis-Höhlen).
+var area_lvl := 1
+var wild_lvl := 0
+var respawns: Array = []    # {kind, p, t}: Monster wachsen nach (zum Leveln und Farmen)
+const RESPAWN_T := 35.0
 
 
 ## Kennung der Ebene: Mitspieler mit gleicher Kennung spielen zusammen
@@ -613,6 +618,7 @@ func gen(sd: int, forest: bool = false, sea: bool = false, floor_n: int = 1, spa
 	_eid = 0
 	_mir_ok = false
 	lvl_t = 0.0
+	respawns.clear()
 	_gen_body(sd, forest, sea, floor_n, space, biome_p, sub_p)
 	randomize()
 
@@ -626,6 +632,12 @@ func _gen_body(sd: int, forest: bool, sea: bool, floor_n: int, space: bool, biom
 	descend_end = false
 	var base_d: int = int(SUB_BASE.get(biome, 0)) + (3 if sea else 0) + (6 if space else 0)
 	depth = floor_n if mode == "cave" else (sub_p if (forest and g.gruft2d) else 1 + base_d + (sub_p - 1) * 2)
+	if wild_lvl > 0:
+		area_lvl = wild_lvl + 8
+	elif mode == "forest" and g.gruft2d:
+		area_lvl = 5 + int(float(sub_p) * 1.5)
+	else:
+		area_lvl = 5 + depth * 2
 	descend_pos = Vector2.ZERO
 	lift_pos = Vector2.ZERO
 	var organic := forest or sea
@@ -673,9 +685,9 @@ func _gen_body(sd: int, forest: bool, sea: bool, floor_n: int, space: bool, biom
 	hit_done = false
 	run_coins = 0
 	run_gems = 0
-	var want := rng.randi_range(9, 13) + mini(depth / 12, 4)
+	var want := rng.randi_range(22, 28) + mini(depth / 12, 4)
 	var tries := 0
-	while rooms.size() < want and tries < 500:
+	while rooms.size() < want and tries < 1500:
 		tries += 1
 		var w := rng.randi_range(6, 13)
 		var h := rng.randi_range(5, 9)
@@ -704,7 +716,7 @@ func _gen_body(sd: int, forest: bool, sea: bool, floor_n: int, space: bool, biom
 	# Gänge: Kette von links nach rechts plus ein paar Abkürzungen
 	for i in range(rooms.size() - 1):
 		_connect(rooms[i], rooms[i + 1], rng)
-	for k in 3:
+	for k in 8:
 		var a := rng.randi_range(0, rooms.size() - 1)
 		var b := rng.randi_range(0, rooms.size() - 1)
 		if a != b:
@@ -1241,24 +1253,48 @@ func _spawn_enemy(kind: String, pos: Vector2, boss: bool) -> void:
 		hp = boss_hp(kind, mode != "cave")
 		sc = 1.7
 		spd *= 0.9
-	# Tiefe: mehr Leben, schneller, mehr Schaden; ab Ebene 3 manchmal Elite-Gegner
+	# Stufe der Höhle: mehr Leben und Schaden je Stufe (etwas stärker als draußen); ab Ebene 3 manchmal Elite
 	var dl := float(depth - 1)
-	if mode == "forest" and bool(g.gruft2d):
-		hp *= 1.0 + dl * (0.075 if boss else 0.06) + dl * dl * (0.0009 if boss else 0.0007)
-	else:
-		hp *= 1.0 + dl * (0.1 if boss else 0.08) + dl * dl * (0.0015 if boss else 0.0012)
 	spd *= 1.0 + minf(0.45, dl * 0.012)
 	var elite := false
 	if not boss and depth >= 3 and not KINDS[kind].has("peaceful") and randf() < minf(0.3, float(depth) * 0.012):
 		elite = true
 		hp *= 2.0
 		sc *= 1.25
-	if not boss and not info.has("peaceful"):
+	var lvl: int = clampi(area_lvl + randi() % 3 + (3 if elite else 0) + (5 if boss else 0), 1, 215)
+	hp *= 1.0 + float(lvl - 1) * 0.12
+	if not boss and not info.has("peaceful") and not _respawning:
 		mob_total += 1
 	enemies.append({"p": pos, "kind": kind, "hp": hp, "max": hp, "st": "idle", "ft": randf() * 2.0, "face": 1.0,
 			"cd": 0.0, "boss": boss, "sc": sc, "speed": spd, "kv": Vector2.ZERO, "hit": false, "flash": 0.0,
-			"dmg_add": int(dl) / 15, "elite": elite, "id": _eid})
+			"dmg_add": lvl / 8, "elite": elite, "id": _eid, "lvl": lvl, "home": pos})
 	_eid += 1
+
+
+var _respawning := false
+
+
+## Besiegte Monster wachsen nach einer Weile am selben Platz nach - aber nicht direkt vor der Nase
+func _update_respawns(delta: float) -> void:
+	if not _master:
+		return
+	for n in range(respawns.size() - 1, -1, -1):
+		var rs: Dictionary = respawns[n]
+		rs["t"] = float(rs["t"]) - delta
+		if float(rs["t"]) > 0.0:
+			continue
+		var rp: Vector2 = rs["p"]
+		var near: bool = rp.distance_to(g.player) < 200.0
+		for pr in _party:
+			if rp.distance_to(pr[1]) < 200.0:
+				near = true
+		if near:
+			rs["t"] = 4.0
+			continue
+		_respawning = true
+		_spawn_enemy(str(rs["kind"]), rp, false)
+		_respawning = false
+		respawns.remove_at(n)
 
 
 func _spawn_boss(r: Rect2i, rng: RandomNumberGenerator) -> void:
@@ -1713,6 +1749,7 @@ func update(delta: float) -> void:
 			enemies.remove_at(n)
 	if not mirror:
 		_update_strikes(delta)
+		_update_respawns(delta)
 	# Feuerbälle
 	for n in range(shots.size() - 1, -1, -1):
 		if mirror:
@@ -2276,6 +2313,17 @@ func _bleed(e: Dictionary, pos: Vector2, big: bool) -> void:
 		g.vfx.add("blood%d" % randi_range(1, 5), pos + Vector2(0, -4.0 * sc), col, 0.42 * sc)
 
 
+## Treffer einer Klassen-Fertigkeit (im Koop an den Höhlen-Leiter melden)
+func skill_hit(e: Dictionary, dmg: float, dir: Vector2) -> void:
+	if e["st"] == "dead":
+		return
+	_damage_enemy(e, dmg, dir)
+	if not _master:
+		Coop.dun_hit(_master_id, inst_key(), int(e.get("id", -1)), dmg, dir)
+	else:
+		_apply_status(e, dmg)
+
+
 func _damage_enemy(e: Dictionary, dmg: float, dir: Vector2, silent: bool = false) -> void:
 	e["hp"] = float(e["hp"]) - dmg
 	e["flash"] = 0.15
@@ -2308,6 +2356,8 @@ func _damage_enemy(e: Dictionary, dmg: float, dir: Vector2, silent: bool = false
 			mob_dead += 1
 		g.hitstop = 0.12
 		g.fxe("kill", pos, 0.8 * esc)
+		if not e["boss"] and _master:
+			respawns.append({"kind": e["kind"], "p": e.get("home", pos), "t": RESPAWN_T + randf() * 15.0})
 		_bleed(e, pos, true)
 		if e["kind"] == "toaster" or KINDS[e["kind"]].has("turret") or e["kind"] == "alienqueen":
 			g._play("boom", -10.0, randf_range(0.8, 1.0))
@@ -2323,11 +2373,9 @@ func _damage_enemy(e: Dictionary, dmg: float, dir: Vector2, silent: bool = false
 					g.gear.roll_wings("phoenix", 0.05)
 		g._stat_add("kills", 1)
 		g.stats["kill_" + str(e["kind"])] = int(g.stats.get("kill_" + str(e["kind"]), 0)) + 1
-		var xpv := int(float(e.get("max", 6.0)) * 1.5) + depth / 2 + 3
-		if e["boss"]:
-			xpv *= 5
-		if e.get("elite", false):
-			xpv *= 2
+		var xpv := int(float(g.wildnis.xp_for(int(e.get("lvl", area_lvl)), g.hero.level, bool(e.get("elite", false)), bool(e["boss"]))) * 1.25)
+		if KINDS[e["kind"]].has("peaceful"):
+			xpv = maxi(1, xpv / 5)
 		g.hero.gain_xp(xpv)
 		if e.get("elite", false):
 			g._stat_add("elite", 1)
@@ -3398,6 +3446,14 @@ func _draw_enemy(e: Dictionary) -> void:
 		g.draw_rect(Rect2(p.x - 2, ey - 1, 4, 9), Color(0, 0, 0, 0.8))
 		g.draw_rect(Rect2(p.x - 1, ey, 2, 5), Color(1.0, 0.3, 0.25))
 		g.draw_rect(Rect2(p.x - 1, ey + 6, 2, 2), Color(1.0, 0.3, 0.25))
+	if st != "dead" and not KINDS[e["kind"]].has("peaceful") and (p.distance_to(g.player) < 110.0 or float(e["hp"]) < float(e["max"])):
+		var ml := int(e.get("lvl", area_lvl))
+		var dlv := ml - int(g.hero.level)
+		var lc := Color(0.65, 0.65, 0.7) if dlv < -8 else (Color(1, 1, 1) if dlv <= 2 else (Color(1.0, 0.7, 0.3) if dlv <= 8 else Color(1.0, 0.35, 0.3)))
+		var f3: Font = g.hud.world_font()
+		var ly := p.y - (36.0 if not e["boss"] else 52.0) * sc
+		g.draw_string_outline(f3, Vector2(p.x - 20, ly), "Lv %d" % ml, HORIZONTAL_ALIGNMENT_CENTER, 40, 7, 2, Color(0, 0, 0, 0.7))
+		g.draw_string(f3, Vector2(p.x - 20, ly), "Lv %d" % ml, HORIZONTAL_ALIGNMENT_CENTER, 40, 7, lc)
 	if st != "dead" and float(e["hp"]) < float(e["max"]) and not e["boss"]:
 		var w := 16.0
 		var by := p.y - 30.0 * sc
@@ -3815,16 +3871,30 @@ func _seen_at(cp: Vector2) -> bool:
 
 
 ## Minikarte der erkundeten Räume (wird vom HUD gezeichnet).
+var _map_img: Image
+var _map_tex: ImageTexture
+var _map_t := 0.0
+
+
 func draw_map(c: CanvasItem, r: Rect2) -> void:
 	var k := minf((r.size.x - 2.0) / float(DW), (r.size.y - 2.0) / float(DH))
 	var o := r.position + Vector2(1, 1)
 	var th: Dictionary = THEMES[theme]
 	var fa: Color = th["fa"]
-	for ty in DH:
-		for tx in DW:
-			var i := ty * DW + tx
-			if seen[i] == 1 and tiles[i] == 1:
-				c.draw_rect(Rect2(o + Vector2(tx, ty) * k, Vector2(k + 0.3, k + 0.3)), fa.lightened(0.2))
+	# erkundete Felder als kleines Bild (alle 0,3 s neu) - schnell auch bei großen Höhlen
+	_map_t -= 0.016
+	if _map_img == null or _map_t <= 0.0:
+		_map_t = 0.3
+		if _map_img == null:
+			_map_img = Image.create(DW, DH, false, Image.FORMAT_RGBA8)
+		var fc := fa.lightened(0.2)
+		for i in DW * DH:
+			_map_img.set_pixel(i % DW, i / DW, fc if seen[i] == 1 and tiles[i] == 1 else Color(0, 0, 0, 0))
+		if _map_tex == null:
+			_map_tex = ImageTexture.create_from_image(_map_img)
+		else:
+			_map_tex.update(_map_img)
+	c.draw_texture_rect(_map_tex, Rect2(o, Vector2(DW, DH) * k), false)
 	var ex := (exit_pos - ORIGIN) / T
 	c.draw_rect(Rect2(o + ex * k - Vector2(1, 1), Vector2(3, 3)), Color(0.5, 0.8, 1.0))
 	for ch in chests:

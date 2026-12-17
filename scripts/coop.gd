@@ -6,9 +6,13 @@ extends Node
 const PORT := 24565
 const DISC_PORT := 24566
 const MAX_GUESTS := 3
-## Diese Teile des Spielstands gehören dem Spieler selbst, nicht dem Hof
+## Jeder hat seinen eigenen Hof. Geteilt wird nur die Welt: Wildnis (Bauten, Lager, Feuer) und die Uhrzeit.
+const SHARED := ["wild", "day", "day_time", "day_len"]
+## Eigene Gebiete: dort sieht man die Mitspieler nicht (jeder steht auf seinem Hof)
+const OWN_AREAS := ["farm", "stall", "glass"]
+## (alt) Diese Teile des Spielstands gehören dem Spieler selbst
 const PERSONAL := ["coins", "wood", "stone", "forage", "seeds", "harvest", "dishes", "tool_lv", "boots", "hair", "look", "wear",
-	"hero", "gear", "weapons", "weapon", "wlv", "potions", "gadgets", "hp_max", "stats", "ach", "shrooms", "fish_log", "scrolls", "tame",
+	"hero", "gear", "hscrolls", "weapons", "weapon", "wlv", "potions", "gadgets", "hp_max", "stats", "ach", "shrooms", "fish_log", "scrolls", "tame",
 	"music", "music_lv", "tilt", "blood", "admin", "deep_max", "deep_cp", "gruft_best", "gruft_deep", "gruft_cp", "gruft_portal",
 	"gruft_seed", "gruft_cp_pow", "gruft_cp_t", "vault", "meteor_seen", "cnw", "quest_i", "quest_base", "story_i", "story_taken", "story_flags"]
 
@@ -206,7 +210,7 @@ func _hello(nm: String) -> void:
 	var raw := JSON.stringify(wd).to_utf8_buffer()
 	var packed := raw.compress(FileAccess.COMPRESSION_GZIP)
 	_welcome.rpc_id(id, packed, raw.size(), m.coop_player_name())
-	_note("%s ist auf deinen Hof gekommen!" % nm)
+	_note("%s ist deiner Welt beigetreten!" % nm)
 
 
 @rpc("authority", "reliable")
@@ -309,14 +313,6 @@ func _process(delta: float) -> void:
 		if _clock_t > 1.0:
 			_clock_t = 0.0
 			_clock.rpc(m.day, m.day_time)
-		_grow_t += delta
-		if _grow_t > 3.0:
-			_grow_t = 0.0
-			_send_growth(m)
-	_farm_t += delta
-	if _farm_t > 0.25:
-		_farm_t = 0.0
-		_diff_farm(m)
 	_mob_t += delta
 	if _mob_t > 0.12 and m.area == "wild" and not m.dun:
 		_mob_t = 0.0
@@ -333,7 +329,6 @@ func _process(delta: float) -> void:
 	_wild_t += delta
 	if _wild_t > 0.5:
 		_wild_t = 0.0
-		_diff_decor(m)
 		_diff_wild(m)
 
 
@@ -568,7 +563,7 @@ func draw_ghosts(cv: Node2D, m: Node) -> void:
 		if bool(m.dun):
 			if st.size() < 12 or str(st[11]) != m.dungeon.inst_key():
 				continue
-		elif str(st[2]) != str(m.area) or bool(st[3]) != bool(m.indoor):
+		elif str(st[2]) != str(m.area) or bool(st[3]) != bool(m.indoor) or OWN_AREAS.has(str(st[2])):
 			continue
 		var p := Vector2(float(st[0]), float(st[1]))
 		var anim: String = str(st[4])
@@ -607,7 +602,7 @@ func roster() -> Array:
 		var st: Array = players[id]["st"]
 		var where := ""
 		if st.size() > 2:
-			where = {"farm": "auf dem Hof", "town": "in Sonnental", "wild": "in der Wildnis", "stall": "im Stall", "glass": "im Gewächshaus", "dungeon": "in einer Höhle"}.get(str(st[2]), "")
+			where = {"farm": "auf seinem Hof", "town": "in Sonnental", "wild": "in der Wildnis", "stall": "in seinem Stall", "glass": "in seinem Gewächshaus", "dungeon": "in einer Höhle"}.get(str(st[2]), "")
 			if str(st[2]) == "dungeon" and st.size() > 15 and str(st[15]) != "":
 				where = "in " + str(st[15])
 				if m != null and m.dun and str(st[11]) == m.dungeon.inst_key():
@@ -738,6 +733,35 @@ func _dhit(key: String, id: int, dmg: float, dir: Vector2) -> void:
 	var m := g()
 	if m != null and m.dun and m.dungeon.inst_key() == key:
 		m.dungeon.net_hit(id, dmg, dir)
+
+
+## Heiler: Heilung/Segen an Mitspieler am selben Ort in der Nähe. Gibt die Anzahl zurück.
+func support_party(kind: String, val: int, rad: float) -> int:
+	var m := g()
+	if not active() or m == null:
+		return 0
+	var my_st: Array = m.coop_state()
+	var n := 0
+	for id in players.keys():
+		var st: Array = players[id]["st"]
+		if st.size() < 12 or float(players[id]["t"]) > 3.0:
+			continue
+		if str(st[2]) != str(my_st[2]) or str(st[11]) != str(my_st[11]) or bool(st[3]) or bool(my_st[3]):
+			continue
+		if str(st[2]) == "farm" and not m.dun:
+			continue
+		if Vector2(float(st[0]), float(st[1])).distance_to(m.player) > rad:
+			continue
+		_support.rpc_id(int(id), kind, val, my_name)
+		n += 1
+	return n
+
+
+@rpc("any_peer", "reliable")
+func _support(kind: String, val: int, from_name: String) -> void:
+	var m := g()
+	if m != null and m.klassen != null:
+		m.klassen.receive(kind, val, from_name)
 
 
 func dun_hurt(peer: int, dmg: int, from: Vector2) -> void:

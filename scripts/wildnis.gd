@@ -243,6 +243,7 @@ var chain_t := 0.0
 
 
 var _camp_cache := {}
+var _last_band := -1
 
 
 func camps_in(rx: int, ry: int) -> Array:
@@ -594,6 +595,14 @@ func update(delta: float) -> void:
 	far_tiles = maxi(far_tiles, int(Vector2(t).length()))
 	var kb := kind_at(t.x, t.y)
 	var bio := kb if BIOME_NAMES.has(kb) else -1
+	var zl := zone_level(t)
+	var band := (zl - 1) / 10
+	if band != _last_band:
+		if _last_band >= 0 or band > 0:
+			g.hud.area_banner(zone_name(zl), zone_band(zl) + ("  ·  Vorsicht!" if zl > g.hero.level + 5 else ""))
+			if zl > g.hero.level + 10:
+				g._play("boom", -14.0, 0.6)
+		_last_band = band
 	if bio != _last_bio:
 		if bio >= 0:
 			var first := not found_bio.has(str(bio))
@@ -1356,6 +1365,7 @@ func _poi_use(poi: Dictionary) -> void:
 
 
 func _draw_camp(poi: Dictionary) -> void:
+	return   # kein Pfahl, keine Fahne: das Rudel selbst zeigt den Farm-Platz
 	var p: Vector2 = poi["p"]
 	var h := _h(int(p.x), int(p.y), 3)
 	# zertrampelter Boden, Knochen, Pfahl mit Schädel und rotem Wimpel
@@ -1468,6 +1478,38 @@ func _poi_label(p: Vector2, txt: String, col: Color) -> void:
 func is_night() -> bool:
 	var dk: float = g.day_time / g.DAY_LENGTH
 	return dk > 0.7
+
+
+## Level-Gebiete wie in Online-Rollenspielen: je weiter vom Waldtor, desto stärker die Monster (Stufe 1-200)
+const ZONES := ["Grüne Lichtung", "Wolfsforst", "Nebelhain", "Dornenwildnis", "Schattental", "Aschefeld", "Frostgrat", "Sumpf der Stille",
+	"Knochenheide", "Kristallschlucht", "Drachenmark", "Sturmzinnen", "Glutkessel", "Mondödnis", "Seelenwald", "Abgrundpfad",
+	"Titanenrücken", "Sternenbruch", "Leere Lande", "Thron der Urzeit"]
+
+
+func zone_level(t: Vector2i) -> int:
+	var d := Vector2(t).length()
+	var n := int(_h(t.x / RS, t.y / RS, seed_v + 71) % 3) - 1
+	return clampi(1 + int(d / 6.0) + (n if d > 30.0 else 0), 1, 200)
+
+
+func zone_name(lvl: int) -> String:
+	return str(ZONES[clampi((lvl - 1) / 10, 0, ZONES.size() - 1)])
+
+
+func zone_band(lvl: int) -> String:
+	var b := (clampi(lvl, 1, 200) - 1) / 10
+	return "Stufe %d-%d" % [b * 10 + 1, b * 10 + 10]
+
+
+## Erfahrung für ein Monster: höher als man selbst = mehr, viel niedriger = kaum noch
+static func xp_for(mlvl: int, plvl: int, elite: bool, boss: bool) -> int:
+	var x := (8.0 + float(mlvl) * 4.0) * (2.5 if elite else 1.0) * (8.0 if boss else 1.0)
+	var diff := mlvl - plvl
+	if diff < -8:
+		x *= maxf(0.1, 1.0 + float(diff + 8) * 0.1)
+	elif diff > 0:
+		x *= 1.0 + minf(0.5, float(diff) * 0.05)
+	return maxi(1, int(x))
 
 
 func _danger() -> float:
@@ -1604,13 +1646,14 @@ func _spawn_one() -> void:
 func _add_mob(kind: String, p: Vector2, boss: bool, nest_key: String = "", bname: String = "") -> Dictionary:
 	var info: Dictionary = g.dungeon.KINDS[kind]
 	var dz := _danger()
-	var hp: float = float(info["hp"]) * (1.0 + (dz - 1.0) * 0.6) * (10.0 if boss else 1.0)
 	var elite: bool = not boss and int(info["dmg"]) > 0 and randf() < 0.06
+	var lvl: int = clampi(zone_level(tile_of(p)) + randi() % 3 - 1 + (3 if elite else 0) + (5 if boss else 0), 1, 205)
+	var hp: float = float(info["hp"]) * (1.0 + float(lvl - 1) * 0.1) * (10.0 if boss else 1.0)
 	if elite:
 		hp *= 2.0
 	var m := {"kind": kind, "p": p, "hp": hp, "maxhp": hp, "st": "wander", "to": p, "wait": randf_range(0.5, 2.5), "flip": randf() < 0.5,
 		"ph": randf() * 10.0, "atk": 0.0, "hurt": 0.0, "moving": false, "boss": boss, "elite": elite, "dt": 0.0,
-		"dmg": maxi(int(info["dmg"]), 0) + int((dz - 1.0) * 0.6) + (2 if boss else 0) + (1 if elite else 0),
+		"dmg": maxi(int(info["dmg"]), 0) + (lvl / 9 if int(info["dmg"]) > 0 else 0) + (2 if boss else 0) + (1 if elite else 0), "lvl": lvl,
 		"speed": float(info["speed"]) * (0.85 if boss else 1.0), "peace": int(info["dmg"]) == 0, "name": bname if bname != "" else str(info["name"])}
 	if nest_key != "":
 		m["nest"] = nest_key
@@ -1749,6 +1792,18 @@ func attack(m: Dictionary) -> void:
 	g.get_tree().create_timer(0.12).timeout.connect(func() -> void: _hit_mob(m, dmg))
 
 
+## Treffer einer Klassen-Fertigkeit
+func skill_hit(m: Dictionary, dmg: float) -> void:
+	if m["st"] == "dead":
+		return
+	if m.has("owner"):
+		Coop.hit_remote(int(m["owner"]), str(m["id"]), dmg, g.player)
+		m["hurt"] = 2.5
+		pops.append({"p": (m["p"] as Vector2) + Vector2(0, -24), "text": str(int(roundf(dmg))), "t": 0.0, "col": Color(1, 0.9, 0.6)})
+		return
+	_hit_mob(m, dmg)
+
+
 func _hit_mob(m: Dictionary, dmg: float, by_peer: int = 0, from: Vector2 = Vector2.INF) -> void:
 	if m["st"] == "dead" or g.area != "wild":
 		return
@@ -1802,7 +1857,7 @@ func mob_packet() -> Array:
 		var fl := (1 if bool(m["boss"]) else 0) | (2 if bool(m["elite"]) else 0) | (4 if bool(m["peace"]) else 0) | (8 if bool(m["moving"]) else 0) \
 			| (16 if bool(m["flip"]) else 0) | (32 if m["st"] == "dead" else 0)
 		out.append([str(m["id"]), str(m["kind"]), snappedf((m["p"] as Vector2).x, 0.1), snappedf((m["p"] as Vector2).y, 0.1),
-			snappedf(float(m["hp"]), 0.1), float(m["maxhp"]), fl, str(m["name"]) if bool(m["boss"]) else "", snappedf(float(m["hurt"]), 0.1)])
+			snappedf(float(m["hp"]), 0.1), float(m["maxhp"]), fl, str(m["name"]) if bool(m["boss"]) else "", snappedf(float(m["hurt"]), 0.1), int(m.get("lvl", 1))])
 		if out.size() >= 40:
 			break
 	return out
@@ -1834,6 +1889,8 @@ func coop_mobs(peer: int, pk: Array) -> void:
 		m["st"] = "dead" if fl & 32 != 0 else "remote"
 		m["name"] = str(ea[7]) if str(ea[7]) != "" else str(g.dungeon.KINDS.get(str(ea[1]), {}).get("name", ""))
 		m["hurt"] = maxf(float(m.get("hurt", 0.0)), float(ea[8]))
+		if ea.size() > 9:
+			m["lvl"] = int(ea[9])
 		lst.append(m)
 	rmobs[peer] = lst
 	rmobs_t[peer] = 0.0
@@ -1910,7 +1967,7 @@ func _kill(m: Dictionary) -> void:
 		g._stat_add("wildbosse", 1)
 	elif cbonus > 0:
 		g._say("Kette x%d! +%d Bonusmünzen" % [chain_n, cbonus])
-	g.hero.gain_xp(int((4.0 + float(m["maxhp"]) * 0.5) * (6.0 if bool(m["boss"]) else 1.0) * (1.0 + minf(float(chain_n), 25.0) * 0.02)))
+	g.hero.gain_xp(int(float(xp_for(int(m.get("lvl", 1)), g.hero.level, bool(m["elite"]), bool(m["boss"]))) * (1.0 + minf(float(chain_n), 25.0) * 0.02)))
 	if m.has("camp"):
 		g._stat_add("lager", 1)
 	g._stat_add("kills", 1)
@@ -1942,7 +1999,16 @@ func _draw_mob(m: Dictionary) -> void:
 		g.draw_rect(Rect2(lp.x - w * 0.5, y, w * clampf(float(m["hp"]) / float(m["maxhp"]), 0.0, 1.0), 2), Color(0.9, 0.25, 0.25) if not bool(m["peace"]) else Color(0.5, 0.9, 0.5))
 	if bool(m["boss"]) and m["st"] != "dead" and g.player.distance_to(p) < 200.0:
 		var f2: Font = g.hud.world_font()
-		g.draw_string(f2, lp + Vector2(-60, -50), str(m["name"]), HORIZONTAL_ALIGNMENT_CENTER, 120, 8, Color(1.0, 0.5, 0.4))
+		g.draw_string(f2, lp + Vector2(-60, -50), "%s  Lv %d" % [str(m["name"]), int(m.get("lvl", 1))], HORIZONTAL_ALIGNMENT_CENTER, 120, 8, Color(1.0, 0.5, 0.4))
+	elif not bool(m["peace"]) and m["st"] != "dead" and (g.player.distance_to(p) < 110.0 or float(hurt) > 0.0):
+		# Stufe über dem Monster: grau = viel schwächer, weiß = passend, orange/rot = stärker
+		var ml := int(m.get("lvl", 1))
+		var dl := ml - int(g.hero.level)
+		var lc := Color(0.65, 0.65, 0.7) if dl < -8 else (Color(1, 1, 1) if dl <= 2 else (Color(1.0, 0.7, 0.3) if dl <= 8 else Color(1.0, 0.35, 0.3)))
+		var f3: Font = g.hud.world_font()
+		var ly := lp.y - (36.0 if float(m["hp"]) < float(m["maxhp"]) else 32.0)
+		g.draw_string_outline(f3, Vector2(lp.x - 20, ly), "Lv %d" % ml, HORIZONTAL_ALIGNMENT_CENTER, 40, 7, 2, Color(0, 0, 0, 0.7))
+		g.draw_string(f3, Vector2(lp.x - 20, ly), "Lv %d" % ml, HORIZONTAL_ALIGNMENT_CENTER, 40, 7, lc)
 
 
 func draw_pops() -> void:

@@ -98,3 +98,8 @@ Cozy Farm UI Sounds Lite (Menü-, Klick-, Ernte-, Auftragsklänge; CC0, u. a. Ke
   **Super Pixel Effects Gigapack (Free)** - Pixel Frog / unTied Games (Rauch, Spritzer, Funken, Symbole, Warp, Explosionen, Blitze, Feuer),
   **Pixel Magic Effects** - Foozle (Wassersäule, Welle, Wind, Portal, Felsen, Erdstacheln, Explosion),
   **Pixel Art VFX Impacts (Free)** - Frostwindz (Schlag- und Sterneffekte).
+
+## Klassen-Fertigkeiten (v1.7.13)
+- Frostnova und Schildwall: **Pixel Art VFX - Frost Knight (Free)** - Frostwindz; Heiliges Licht und Segen: **Pixel Art VFX - Vampire (Free)** - Frostwindz (umgefärbt), `tools/make_fx2.py`.
+- Heilung: **Holy VFX 02**; Giftpfeil: **Acid VFX 01**; Pfeilregen: **Dark VFX 1**.
+- Wirbelschlag, Meteor, Feuerball-Einschlag, Schildstoß, Mehrfachschuss: vorhandene Effekte (Elden Ring / Rad, Gigapack). Geschosse selbst gezeichnet.

@@ -39,6 +39,7 @@ const WerkScript := preload("res://scripts/werkhof.gd")
 const PetCareScript := preload("res://scripts/petcare.gd")
 const HeroScript := preload("res://scripts/hero.gd")
 const GearScript := preload("res://scripts/gear.gd")
+const KlassenScript := preload("res://scripts/klassen.gd")
 const ItemsScript := preload("res://scripts/items.gd")
 const VaultScript := preload("res://scripts/vault.gd")
 const GRUFT_POS := Vector2(92 * 16 + 8, 36 * 16)
@@ -620,6 +621,7 @@ var werk
 var pc
 var hero
 var gear                 # Aufwerten, Sockel, Flügel, Beute-Drachen (gear.gd)
+var klassen              # Klassen und Fertigkeiten (klassen.gd)
 var vlt                        # Lagertruhe im Haus
 var gadgets := {}              # Arbeitsgeräte: id -> Stufe
 var shrooms := {}              # Pilz-Sammelalbum: id -> gefundene Anzahl
@@ -855,6 +857,9 @@ func _ready() -> void:
 	hero.setup(self)
 	gear = GearScript.new()
 	gear.setup(self)
+	klassen = KlassenScript.new()
+	klassen.setup(self)
+	add_child(klassen)
 	interior = InteriorScript.new()
 	interior.setup(self)
 	stall = preload("res://scripts/stall.gd").new()
@@ -1642,6 +1647,8 @@ func ui_click(h: Dictionary) -> void:
 				play_jingle("victory")
 				fxe("hatch", player)
 				_save_game()
+		"klasse":
+			klassen.choose(str(klassen.ORDER[i]))
 		"cwing":
 			var wid: String = gear.WING_ORDER[i]
 			if gear.wings_owned.has(wid):
@@ -1660,7 +1667,7 @@ func ui_click(h: Dictionary) -> void:
 		"close":
 			if menu_page == "look" or menu_page == "guide" or menu_page == "inventory" or menu_page == "cooking" \
 					or menu_page == "shop" or menu_page == "petcare" or menu_page == "map" or menu_page == "held" or menu_page == "vault" \
-					or menu_page == "forge" or menu_page == "kostuem":
+					or menu_page == "forge" or menu_page == "kostuem" or menu_page == "klasse":
 				menu_open = false
 				_play("menu", -4.0)
 			else:
@@ -1810,12 +1817,22 @@ func _on_key(key: int) -> void:
 		elif key == KEY_B:
 			if not dun:
 				_buy_seed()
-		elif dun and key == KEY_H:
+		elif (dun or area == "wild") and key == KEY_H:
 			drink("heil")
-		elif dun and key == KEY_J:
+		elif (dun or area == "wild") and key == KEY_J:
 			drink("energie")
-		elif dun and key == KEY_K:
+		elif (dun or area == "wild") and key == KEY_K:
 			drink("schutz")
+		elif key == KEY_Z:
+			use_home_scroll()
+		elif key == KEY_U:
+			klassen.use(0)
+		elif key == KEY_O:
+			klassen.use(1)
+		elif key == KEY_L:
+			klassen.use(2)
+		elif key >= KEY_1 and key <= KEY_3 and Input.is_key_pressed(KEY_SHIFT):
+			klassen.use(key - KEY_1)
 		elif key == KEY_F:
 			if dun:
 				cast_special()
@@ -2436,7 +2453,7 @@ func toggle_fullscreen() -> void:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 
 
-const TABS := ["inventory", "held", "kostuem", "guide", "look"]
+const TABS := ["inventory", "held", "klasse", "kostuem", "guide", "look"]
 const GUIDE_CATS := ["Pflanzen", "Tiere", "Werkzeuge", "Gebäude", "Stadt", "Wildnis", "Tipps", "Monster", "Pilze", "Fische"]
 
 
@@ -2644,10 +2661,10 @@ func guide_list(cat: int) -> Array:
 			{"t": "Steuerung", "icon": "", "lines": ["WASD/Pfeile laufen, Shift rennt, E/Klick Aktion.", "Controller: Stick, A Aktion, B essen, LB/RB wechseln."]},
 			{"t": "Online-Koop", "icon": "", "lines": ["Esc > Online-Koop: Hof öffnen oder einem Hof beitreten (bis zu 4 Spieler).",
 				"Im selben WLAN erscheint der Hof von selbst, sonst die Adresse eingeben.",
-				"Jeder behält sein Geld, Inventar und seine Figur. Felder, Bäume, Bauten und Uhrzeit sind gemeinsam.",
+				"Jeder hat seinen eigenen Hof, sein Geld, Inventar und seine Figur. Gemeinsam sind Wildnis, Höhlen, Sonnental und die Uhrzeit.",
 				"In der Wildnis kämpft ihr gegen dieselben Monster. Wer trifft, bekommt die Beute.",
 				"In Höhlen landet ihr in derselben Ebene, jeder Sieg gibt allen Beute.",
-				"Knopf \"Hin\" auf der Koop-Seite bringt dich direkt zum Mitspieler.",
+				"Knopf \"Hin\" auf der Koop-Seite bringt dich direkt zum Mitspieler (nicht auf seinen Hof).",
 				"Nur der Gastgeber beendet mit Schlafen den Tag für alle."]},
 			{"t": "Aufwerten bis +20", "icon": "", "lines": ["Bei Bruno dem Schmied: Waffen und Rüstung mit Aufwertsteinen verstärken.",
 				"+1 bis +7: Aufwertstein, +8 bis +14: Großer Aufwertstein, +15 bis +20: Himmelsstein.",
@@ -2659,7 +2676,16 @@ func guide_list(cat: int) -> Array:
 			{"t": "Flügel und Beute-Drachen", "icon": "", "lines": ["Inventar -> Kostüm: Flügel anziehen (mehr Tempo) und einen Beute-Drachen mitnehmen.",
 				"Beute-Drachen sammeln in Höhlen Beute ein und geben einen Bonus. Sie schlüpfen aus Dracheneiern.",
 				"Seltene Flügel bringen Bosse, die Gruft - und die erste Waffe auf +20."]},
-			{"t": "Monsterlager", "icon": "", "lines": ["In der Wildnis stehen Lager mit Pfahl und rotem Wimpel (Karte: roter Ring).",
+			{"t": "Klassen und Fertigkeiten", "icon": "", "lines": ["Ab Heldenstufe 5: Menü -> Klasse. Ritter, Magier, Jäger oder Heiler.",
+				"Jede Klasse hat 3 Fertigkeiten auf U, O und L (oder Umschalt + 1/2/3). Sie kosten Mana und laden nach.",
+				"Heiler machen Schaden, heilen aber auch sich und Mitspieler in der Nähe und segnen die Gruppe.",
+				"Die erste Wahl ist kostenlos, ein Wechsel kostet 300 Münzen."]},
+			{"t": "Stufen bis 200", "icon": "", "lines": ["Der Held steigt bis Stufe 200 - je höher, desto langsamer.",
+				"Erfahrung gibt es für Monster, aber auch fürs Ernten, Kochen und Aufträge.",
+				"Je weiter weg vom Tor, desto stärker die Monster (Stufe steht über ihnen). Höhlen sind immer stärker als draußen."]},
+			{"t": "Heimkehr-Schriftrolle", "icon": "", "lines": ["Taste Z: von überall (Wildnis, Höhle, Gruft) sofort nach Hause auf den Hof.",
+				"Gibt es beim Händler in Sonnental für 80 Münzen. Tränke wirken jetzt auch in der Wildnis (H, J, K)."]},
+			{"t": "Monsterlager", "icon": "", "lines": ["In der Wildnis lagern Rudel von Monstern - man erkennt sie an der Gruppe.",
 				"Dort wartet ein Rudel. Besiegte Monster wachsen nach wenigen Sekunden nach - ideal zum Farmen.",
 				"Viele Siege hintereinander ergeben eine Kette: mehr Erfahrung, alle 10 Siege Bonusmünzen.",
 				"Das Rudel hilft sich gegenseitig und lässt sich nicht weit vom Lager weglocken."]},
@@ -3121,11 +3147,11 @@ func _menu_key(key: int) -> void:
 			hud.forge_tab = (hud.forge_tab + (3 if key == KEY_Q else 1)) % 3
 			_play("select", -8.0)
 		return
-	if menu_page == "kostuem" and (key == KEY_ESCAPE or key == KEY_BACKSPACE):
+	if (menu_page == "kostuem" or menu_page == "klasse") and (key == KEY_ESCAPE or key == KEY_BACKSPACE):
 		menu_open = false
 		_play("menu", -4.0)
 		return
-	if menu_page == "look" or menu_page == "guide" or menu_page == "inventory" or menu_page == "held" or menu_page == "kostuem":
+	if menu_page == "look" or menu_page == "guide" or menu_page == "inventory" or menu_page == "held" or menu_page == "kostuem" or menu_page == "klasse":
 		if key == KEY_Q:
 			_tab(-1)
 			return
@@ -3642,12 +3668,12 @@ func _save_dict() -> Dictionary:
 	for fp in town.user_fence.keys():
 		ufl.append([(fp as Vector2i).x, (fp as Vector2i).y])
 	var data := {"v": 2, "w": W, "built": town.built, "bpos": bps, "pending": town.pending.keys(), "ufence": ufl, "upath": user_path.keys(), "friend": friend, "talk_day": talk_day, "gift_day": gift_day, "hives": hives.map(func(h): return [h["t"].x, h["t"].y, h["honey"]]), "sprinklers": sprinklers.map(func(v): return [v.x, v.y]), "giants": giants.map(func(gg): return [gg["t"].x, gg["t"].y, gg["k"], gg["hp"]]), "fest_done": fest_done, "gh_plus": gh_plus, "orchard": orchard.map(func(o): return [o["t"].x, o["t"].y, o["f"], o["age"]]), "scares": scares.map(func(v): return [v.x, v.y]), "orders": orders, "duenger": duenger, "fert": fert.keys(), "gh_tap": gh_tap_day, "pens": town.pens.map(func(pp): return [pp["k"], pp["t"].x, pp["t"].y, pp["fed"]]),
-			"fence_kit": town.fence_kit, "werk": werk.save(), "pc": pc.save(), "hero": hero.save(), "gear": gear.save(), "npc_q": town.npc_q, "npc_taken": town.npc_taken, "coins": coins, "wood": wood, "stone": stone, "forage": forage, "seeds": seeds,
+			"fence_kit": town.fence_kit, "werk": werk.save(), "pc": pc.save(), "hero": hero.save(), "gear": gear.save(), "klasse": klassen.save_state(), "npc_q": town.npc_q, "npc_taken": town.npc_taken, "coins": coins, "wood": wood, "stone": stone, "forage": forage, "seeds": seeds,
 			"harvest": harvest_inv, "dishes": dishes, "tool_lv": tool_lv, "boots": boots, "day": day,
 			"day_time": day_time, "hair": hair, "music": music_on, "music_lv": music_lv, "day_len": day_len_i, "home": interior.home_list, "furn": interior.furn_inv,
 			"floor_i": interior.floor_i, "wall_i": interior.wall_i, "door_x": interior.door_x, "win_v2": interior.win_v2,
 			"saved_at": int(Time.get_unix_time_from_system()), "slot": cur_slot, "potions": potions, "meteor_seen": meteor_seen, "wlv": wlv, "horse": has_horse, "cnw": chests_no_weapon, "deep_max": deep_max, "deep_cp": deep_cp, "ach": ach_done, "hp_max": hp_max, "admin": admin_on, "gruft_portal": gruft_portal, "gruft_best": gruft_best, "gruft_deep": gruft_deep, "gruft_cp": gruft_cp, "gadgets": gadgets, "shrooms": shrooms, "fish_log": fish_log, "vault": vlt.save(), "gruft_seed": gruft_seed, "gruft_cp_pow": gruft_cp_pow, "gruft_cp_t": gruft_cp_t, "story_i": story_i, "story_taken": story_taken, "story_flags": story_flags, "horse_col": horse_col, "horse_pos": [horse_pos.x, horse_pos.y] if not riding else [player.x, player.y], "blood": blood_on, "tilt": gfx_tilt, "quest_i": quest_i, "quest_base": quest_base, "look": look, "wear": wear,
-			"stats": stats, "weapons": weapons, "weapon": weapon, "player": [_save_pos().x, _save_pos().y], "stall": [stall.eggs, stall.milk], "tame": tame.save(), "wild": wildnis.save(), "scrolls": portal_scrolls, "wgate": [wgate.x, wgate.y], "wstone": [wstone.x, wstone.y], "rgate": [ranch_gate.x, ranch_gate.y], "pets": pl, "worked": wl, "decor": dl, "regrow": regrow, "fgone": town.flower_gone}
+			"stats": stats, "weapons": weapons, "weapon": weapon, "player": [_save_pos().x, _save_pos().y], "stall": [stall.eggs, stall.milk], "tame": tame.save(), "wild": wildnis.save(), "scrolls": portal_scrolls, "hscrolls": home_scrolls, "wgate": [wgate.x, wgate.y], "wstone": [wstone.x, wstone.y], "rgate": [ranch_gate.x, ranch_gate.y], "pets": pl, "worked": wl, "decor": dl, "regrow": regrow, "fgone": town.flower_gone}
 	return data
 
 
@@ -3789,6 +3815,7 @@ func _load_dict(d: Dictionary) -> void:
 	pc.load_state(d.get("pc", {}))
 	hero.load_state(d.get("hero", {}))
 	gear.load_state(d.get("gear", {}))
+	klassen.load_state(d.get("klasse", {}))
 	_apply_look(true)
 	var bd: Dictionary = d.get("built", {})
 	for k in bd.keys():
@@ -3872,6 +3899,7 @@ func _load_dict(d: Dictionary) -> void:
 	tame.load_from(d.get("tame", {}))
 	wildnis.load_from(d.get("wild", {}))
 	portal_scrolls = int(d.get("scrolls", 0))
+	home_scrolls = int(d.get("hscrolls", 3))
 	var wga: Array = d.get("wgate", [-1, -1])
 	wgate = Vector2i(int(wga[0]), int(wga[1]))
 	var wsa: Array = d.get("wstone", [-1, -1])
@@ -4126,6 +4154,9 @@ func _shop_items() -> Array:
 	items.append({"kind": "scroll", "key": "scroll", "icon": "item:portalrolle", "coins": 250, "wood": 0, "stone": 0,
 			"label": "Portal-Schriftrolle  (hast %d)" % portal_scrolls,
 			"desc": "Verbindet einen Lagerplatz in der Wildnis mit dem Portalstein an deinem Haus - hin und zurück teleportieren"})
+	items.append({"kind": "hscroll", "key": "hscroll", "icon": "item:portalrolle", "coins": 80, "wood": 0, "stone": 0,
+			"label": "Heimkehr-Schriftrolle  (hast %d)" % home_scrolls,
+			"desc": "Telepathie: Taste Z bringt dich von überall (Wildnis, Höhle, Gruft) sofort nach Hause auf deinen Hof"})
 	items.append({"kind": "petfood", "key": "food", "icon": "item:fisch", "coins": pc.FOOD_PRICE, "wood": 0, "stone": 0,
 			"label": "Tierfutter x%d  (hast %d)" % [pc.FOOD_PACK, pc.food],
 			"desc": "Zum Zähmen von Streunern auf dem Hof und zum Füttern deiner Haustiere"})
@@ -4231,6 +4262,9 @@ func _shop_buy(idx: int) -> void:
 	elif kind == "scroll":
 		portal_scrolls += 1
 		_say("Portal-Schriftrolle gekauft (%d)" % portal_scrolls)
+	elif kind == "hscroll":
+		home_scrolls += 1
+		_say("Heimkehr-Schriftrolle gekauft (%d) - Taste Z liest sie" % home_scrolls)
 	elif kind == "petfood":
 		pc.food += pc.FOOD_PACK
 		_say("%d Portionen Tierfutter gekauft" % pc.FOOD_PACK)
@@ -4655,6 +4689,8 @@ func _cook(idx: int) -> void:
 	cook_msg = "%s gekocht!" % r["name"]
 	_play("hatch", -4.0)
 	_stat_add("gekocht", 1)
+	# Farmen bringt den Helden weiter: Kochen gibt Erfahrung
+	hero.gain_xp(6 + int(r["sell"]) / 8)
 
 
 ## Essens-Effekte: Rezept-ID -> [Art, Sekunden]
@@ -5267,7 +5303,7 @@ const FX_EV := {
 	"upgrade": ["fx_magicup", 30, -30, true], "boots": ["fx_fw7", 34, -6, false], "buy": ["spark", 26, -14, false],
 	"armor": ["fx_defup", 30, -30, true], "loot_weapon": ["fx_attackup", 32, -30, true], "loot_gadget": ["fx_zap1", 40, -14, true],
 	"chest": ["fx_simp4", 40, -12, true], "guard_loot": ["fx_simp1", 44, -14, true], "wings": ["fx_wind", 40, -16, true],
-	"horse": ["fx_fw5", 40, -10, false], "level_up": ["gp_levelup", 0, -34, true], "daily": ["burst", 40, -24, true],
+	"horse": ["fx_fw5", 40, -10, false], "level_up": ["gp_levelup", 0, -34, true], "class_pick": ["fx_tornado", 60, -16, true], "daily": ["burst", 40, -24, true],
 	# Reisen und Orte
 	"enter_cave": ["fx_warp", 44, -12, true], "lift": ["fx_warp2", 44, -12, true], "coop_jump": ["fx_warp3", 44, -12, true],
 	"teleport": ["fx_fportal", 44, -12, true], "portal_make": ["portal", 56, -14, true], "portal_open": ["vortex", 64, -14, true],
@@ -5397,6 +5433,7 @@ func _enter_dungeon(sd: int = 0, forest: bool = false, sea: bool = false, space:
 		_stat_add("besuch_forest", 1)
 	var sd2: int = sd if sd != 0 else randi()
 	dungeon.root_seed = sd2
+	dungeon.wild_lvl = 0
 	if sd == 0 and coop_dun_tag == "":
 		coop_dun_tag = "x"
 	dungeon.gen(sd2, forest, sea, 1, space, biome)
@@ -6292,6 +6329,8 @@ func _harvest(i: int, mult: int = 1) -> void:
 			_say("%s geerntet (+%d)" % [CROPS[key]["name"], mult])
 		_play("cz_harvest_pluck_01", -3.0, randf_range(0.95, 1.1))
 		_stat_add("ernte", mult)
+		# Ernten gibt Helden-Erfahrung (wertvolle Früchte mehr)
+		hero.gain_xp(maxi(1, (2 + int(CROPS[key]["sell"]) / 6) * mult))
 	fxe("harvest", c)
 	_burst(c + Vector2(0, 2), "clod")
 	if parts.size() < 330:
@@ -7985,11 +8024,46 @@ func enter_wild_cave(kind: String, sd: int, dist: int, ret: Vector2) -> void:
 	wildnis.mobs.clear()
 	_enter_dungeon(sd)
 	var lvl := 1 + dist / 40 + (10 if kind == "legend" else 0)
+	dungeon.wild_lvl = wildnis.zone_level(wildnis.tile_of(ret)) + (10 if kind == "legend" else 0)
 	dungeon.gen(sd, false, false, lvl)
 	player = dungeon.spawn + Vector2(0.0, 22.0)
 	cam.position = player
 	cam.reset_smoothing()
 	_say("%s - Ebene %d%s" % [cd[0], lvl, ". Extra-Beute!" if kind == "legend" else ""])
+
+
+## Heimkehr-Schriftrolle (Telepathie): von überall direkt auf den eigenen Hof
+var home_scrolls := 0
+
+
+func use_home_scroll() -> void:
+	if area == "farm" and not dun and not indoor:
+		_say("Du bist schon auf deinem Hof")
+		return
+	if home_scrolls <= 0:
+		_say("Keine Heimkehr-Schriftrolle - gibt es beim Händler in Sonnental")
+		_play("nope", -6.0)
+		return
+	if menu_open or trans_t > 0.0:
+		return
+	home_scrolls -= 1
+	if riding:
+		_dismount()
+	if dun:
+		_leave_dungeon()
+	elif area == "wild":
+		wildnis.leave()
+	elif indoor:
+		leave_house()
+	elif area == "stall":
+		leave_stall()
+	elif area == "glass":
+		leave_gh()
+	if area != "farm":
+		_set_area("farm")
+	teleport_home()
+	_say("Heimkehr-Schriftrolle gelesen - zu Hause! (noch %d)" % home_scrolls)
+	_save_game()
 
 
 func teleport_home() -> void:
@@ -10222,6 +10296,71 @@ func _demo_step() -> void:
 			print("WSAVE ", wildnis.fires.size(), " ", wildnis.portal_list().size())
 			get_tree().quit()
 		return
+	if OS.get_environment("DEMO_KLASSE") != "":
+		var kseq := ["ritter", "magier", "jaeger", "heiler"]
+		if f == 2:
+			hero.level = 4
+			coins = 5000
+			potions["heil"] = 7
+			potions["energie"] = 3
+			home_scrolls = 4
+			gear.items["st1"] = 12
+			gear.gems["rubin:1"] = 5
+			_place_wild_spots()
+			day_time = DAY_LENGTH * 0.35
+			wildnis.enter()
+			hp_max = 60
+			hp = 60
+			var best: Dictionary = {}
+			for ry in range(-2, 3):
+				for rx in range(-2, 3):
+					for c in wildnis.camps_in(rx, ry):
+						if best.is_empty() or Vector2(c["tile"]).length() < Vector2(best["tile"]).length():
+							best = c
+			player = (best["p"] as Vector2) + Vector2(0, 50)
+			cam.position = player
+			cam.reset_smoothing()
+		elif f == 20:
+			_demo_shot("kl0_nocls")
+			klassen.use(0)
+			hero.level = 12
+			menu_open = true
+			menu_page = "klasse"
+		elif f == 40:
+			_demo_shot("kl1_menu")
+			ui_click({"t": "klasse", "i": 1})
+		elif f == 55:
+			_demo_shot("kl2_chosen")
+			menu_page = "inventory"
+			hud.inv_cat = 5
+		elif f == 70:
+			_demo_shot("kl3_kampfinv")
+			menu_open = false
+		elif f >= 80 and f < 400:
+			var ph := (f - 80) / 80
+			var lf := (f - 80) % 80
+			if lf == 0:
+				klassen.cls = str(kseq[ph])
+				klassen.cds = [0.0, 0.0, 0.0]
+				hp = maxi(hp, 30)
+			mana = 500.0
+			var tgt := Vector2.ZERO
+			for m in wildnis.mobs:
+				if m["st"] != "dead" and not bool(m.get("peace", false)):
+					tgt = m["p"]
+					break
+			if tgt != Vector2.ZERO:
+				face = (tgt - player).normalized()
+			if lf == 5 or lf == 30 or lf == 55:
+				klassen.use([5, 30, 55].find(lf))
+			if lf == 10 or lf == 36 or lf == 62:
+				_demo_shot("kl_%s_%d" % [kseq[ph], [10, 36, 62].find(lf)])
+		elif f == 410:
+			print("KLASSE skills ", stats.get("fertigkeiten", 0), " proj ", klassen.proj.size(), " hs ", home_scrolls)
+			use_home_scroll()
+		elif f == 430:
+			print("KLASSE home area ", area, " dun ", dun, " hs ", home_scrolls)
+			_demo_shot("kl4_home")
 	if OS.get_environment("DEMO_WCAMP") != "":
 		if f == 2:
 			_place_wild_spots()
@@ -16871,7 +17010,12 @@ func _surface() -> String:
 # ---------------------------------------------------------------- Online-Koop (scripts/coop.gd)
 
 func coop_world_dict() -> Dictionary:
-	return _save_dict()
+	var sd := _save_dict()
+	var out := {}
+	for k in Coop.SHARED:
+		if sd.has(k):
+			out[k] = sd[k]
+	return out
 
 
 func coop_player_name() -> String:
@@ -16888,6 +17032,10 @@ func coop_goto(id: int) -> void:
 	var nm := str(Coop.players[id]["name"])
 	var tp := Vector2(float(st[0]), float(st[1]))
 	var ta := str(st[2])
+	if Coop.OWN_AREAS.has(ta):
+		_say("%s ist auf seinem eigenen Hof - triff ihn in Sonnental, der Wildnis oder einer Höhle" % nm)
+		_play("nope", -6.0)
+		return
 	if bool(st[3]):
 		_say("%s ist gerade in einem Haus - warte kurz, bis er wieder draußen ist" % nm)
 		_play("nope", -6.0)
@@ -16975,7 +17123,7 @@ func coop_state() -> Array:
 		if dungeon.mode != "cave":
 			dl += " · %d" % dungeon.sub
 	return [snappedf(player.x, 0.1), snappedf(player.y, 0.1), area, indoor, anim, f, face_left, hair, look, coop_player_name(), snappedf(jump_z(), 0.1),
-			dk, dungeon.root_seed if dun else 0, coop_dun_tag if dun else "", snappedf(dungeon.lvl_t, 0.1) if dun else 0.0, dl, hp, hp_max, gear.wing]
+			dk, dungeon.root_seed if dun else 0, coop_dun_tag if dun else "", snappedf(dungeon.lvl_t, 0.1) if dun else 0.0, dl, hp, hp_max, gear.wing, klassen.cls, hero.level]
 
 
 ## Uhrzeit und Tag kommen beim Gast vom Gastgeber
@@ -17013,15 +17161,12 @@ func coop_add_decor(k: String, p: Vector2, v: int) -> void:
 	_add_decor(k, p, v, _decor_blocks(k))
 
 
-## Hof des Gastgebers + eigene Sachen (Geld, Inventar, Figur ...) aus dem eigenen Spielstand
+## Eigener Spielstand (eigener Hof!) + die gemeinsame Welt des Gastgebers (Wildnis, Uhrzeit)
 func _coop_merged() -> Dictionary:
-	var merged: Dictionary = Coop.world.duplicate(true)
-	var own := _read_save(slot_path(Coop.own_slot))
-	for k in Coop.PERSONAL:
-		if own.has(k):
-			merged[k] = own[k]
-		elif merged.has(k) and k != "music" and k != "music_lv":
-			merged.erase(k)
+	var merged: Dictionary = _read_save(slot_path(Coop.own_slot)).duplicate(true)
+	for k in Coop.SHARED:
+		if Coop.world.has(k):
+			merged[k] = Coop.world[k]
 	return merged
 
 
@@ -17029,15 +17174,14 @@ func _coop_merged() -> Dictionary:
 func _coop_save_personal(data: Dictionary) -> void:
 	var path := slot_path(Coop.own_slot)
 	var own := _read_save(path)
-	if own.is_empty():
-		return
-	for k in Coop.PERSONAL:
-		if data.has(k):
-			own[k] = data[k]
-	own["saved_at"] = int(Time.get_unix_time_from_system())
+	var out: Dictionary = data.duplicate()
+	for k in Coop.SHARED:
+		if own.has(k):
+			out[k] = own[k]
+	out["saved_at"] = int(Time.get_unix_time_from_system())
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f != null:
-		f.store_string(JSON.stringify(own))
+		f.store_string(JSON.stringify(out))
 
 
 func coop_enter_guest() -> void:

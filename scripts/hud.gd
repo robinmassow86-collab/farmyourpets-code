@@ -797,6 +797,7 @@ func _draw() -> void:
 		_draw_quest()
 	if game.dun or game.area == "wild":
 		_draw_hearts()
+		_draw_skillbar()
 	if game.area == "wild" and not game.dun:
 		_draw_chain()
 	_shift(Vector2((1.0 - _ie(0.1) + mh) * 140.0, 0.0))
@@ -895,6 +896,8 @@ func _draw() -> void:
 			_draw_forge()
 		elif page == "kostuem":
 			_draw_costume()
+		elif page == "klasse":
+			_draw_klasse()
 		else:
 			_draw_credits()
 		_light = false
@@ -2657,7 +2660,7 @@ func _page(r: Rect2, title: String) -> void:
 
 
 func _tabs(r: Rect2, current: String) -> void:
-	var names := {"inventory": "Inventar", "held": "Held", "guide": "Guide", "look": "Aussehen", "kostuem": "Kostüm"}
+	var names := {"inventory": "Inventar", "held": "Held", "guide": "Guide", "look": "Aussehen", "kostuem": "Kostüm", "klasse": "Klasse"}
 	var x := r.end.x - 24.0
 	for i in range(game.TABS.size() - 1, -1, -1):
 		var id: String = game.TABS[i]
@@ -3283,7 +3286,7 @@ func _draw_petcare() -> void:
 	_hint_row(VW * 0.5, r.end.y + 12.0, [["1-4", "pflegen"], ["Esc", "schließen"]])
 
 
-const INV_CATS := ["Alle", "Saatgut", "Ernte", "Material", "Gerichte"]
+const INV_CATS := ["Alle", "Saatgut", "Ernte", "Material", "Gerichte", "Kampf"]
 const INV_COLS := 8
 const INV_ROWS := 4
 var inv_cat := 0
@@ -3348,6 +3351,29 @@ func inv_entries() -> Array:
 		if int(game.dishes[rid]) > 0:
 			out.append({"cat": 4, "name": str(rec["name"]), "n": int(game.dishes[rid]), "price": int(rec["sell"]), "ic": ["food", str(rec["icon"])],
 					"note": "Mit F essen: gibt Energie. Beim Händler verkaufen."})
+	# Kampf: Tränke, Schriftrollen, Aufwertsteine, Edelsteine - alles gestapelt
+	for pk in game.POTION_ORDER:
+		if int(game.potions[pk]) > 0:
+			var pd: Dictionary = game.POTIONS[pk]
+			out.append({"cat": 5, "name": str(pd["name"]), "n": int(game.potions[pk]), "price": 0, "ic": ["u3", str(pd["icon"])],
+					"note": "%s. Taste %s (Höhle und Wildnis)." % [str(pd["desc"]), str(pd["key"])]})
+	if int(game.home_scrolls) > 0:
+		out.append({"cat": 5, "name": "Heimkehr-Schriftrolle", "n": int(game.home_scrolls), "price": 0, "ic": ["i", "portalrolle"],
+				"note": "Taste Z: von überall sofort nach Hause."})
+	if int(game.portal_scrolls) > 0:
+		out.append({"cat": 5, "name": "Portal-Schriftrolle", "n": int(game.portal_scrolls), "price": 0, "ic": ["i", "portalrolle"],
+				"note": "Verbindet einen Lagerplatz in der Wildnis mit dem Portalstein am Haus."})
+	var gr = game.gear
+	for gid in gr.ITEM_ORDER:
+		if gr.have(gid) > 0:
+			out.append({"cat": 5, "name": gr.name_of(gid), "n": gr.have(gid), "price": 0, "ic": ["gear", gid], "note": str(gr.ITEMS[gid][1])})
+	for gt in gr.GEM_ORDER:
+		for tier in [1, 2, 3]:
+			var gid2 := "%s:%d" % [gt, tier]
+			if gr.have(gid2) > 0:
+				var gd: Array = gr.GEMS[gt]
+				out.append({"cat": 5, "name": gr.name_of(gid2), "n": gr.have(gid2), "price": 0, "ic": ["gear", gid2],
+						"note": "Edelstein für Sockel: %s. Bei Bruno einsetzen." % (str(gd[2]) % int(gd[1][tier - 1]))})
 	return out
 
 
@@ -3394,6 +3420,12 @@ func _inv_icon(ic: Array, p: Vector2, size: float) -> void:
 			_draw_icon(ct, p, size)
 	elif kind == "can":
 		draw_texture_rect(load("res://assets/ui3/rpg_cargo_bag.png"), Rect2(p, Vector2(size, size)), false)
+	elif kind == "gear":
+		var gt: Texture2D = game.gear.icon_of(str(ic[1]))
+		if gt != null:
+			_draw_icon(gt, p, size)
+	elif kind == "u3":
+		draw_texture_rect(_u3(str(ic[1])), Rect2(p, Vector2(size, size)), false)
 	elif kind == "pearl":
 		draw_circle(p + Vector2(size * 0.5, size * 0.55), size * 0.3, Color(0.95, 0.9, 1.0))
 		draw_circle(p + Vector2(size * 0.42, size * 0.45), size * 0.1, Color(1, 1, 1))
@@ -3413,11 +3445,11 @@ func _draw_inventory_body() -> void:
 	_shell(r, "Inventar", "%d Sorten · %d Stück" % [inv_entries().size(), all_n], "rpg_cargo_bag")
 	var top := r.position.y + 54.0
 	# --- Kategorien als Leiste links
-	var cat_icons := ["rpg_cargo_bag", "rpg_plough", "rpg_resources", "rpg_hammer", "rpg_fire_1"]
-	var cat_cols := [UI_GOLD, Color("9fd36b"), Color("ff9f6b"), Color("a9b8d6"), Color("f6c35a")]
-	var cr0 := Rect2(r.position.x + 12, top, 96, 5 * 24.0 + 10.0)
+	var cat_icons := ["rpg_cargo_bag", "rpg_plough", "rpg_resources", "rpg_hammer", "rpg_fire_1", "rpg_swords"]
+	var cat_cols := [UI_GOLD, Color("9fd36b"), Color("ff9f6b"), Color("a9b8d6"), Color("f6c35a"), Color("ff7a8a")]
+	var cr0 := Rect2(r.position.x + 12, top, 96, 6 * 24.0 + 10.0)
 	_card(cr0)
-	var counts := [inv_entries().size(), 0, 0, 0, 0]
+	var counts := [inv_entries().size(), 0, 0, 0, 0, 0]
 	for e1 in inv_entries():
 		counts[int(e1["cat"])] += 1
 	for i in INV_CATS.size():
@@ -3977,27 +4009,119 @@ func modulate_bar(er: Rect2, mf: float) -> void:
 	modulate = keep
 
 
+## Spieler-Rahmen wie in Online-Rollenspielen: Stufe, Leben, Energie, Erfahrung
 func _draw_hearts() -> void:
-	var n: int = int(game.hp_max) / 2
-	var r := Rect2(8.0, 52.0, n * 13.0 + 8.0, 17.0)
-	_pill(r)
-	# Energie für Spezialzauber
-	var er := Rect2(r.position.x, r.end.y + 3.0, maxf(r.size.x, 70.0), 7.0)
-	var mf: float = game.mana / game.hero.mana_max()
-	var ready: bool = game.mana >= game.SPELL_COST
-	er.size.y = 10.0
-	_pui_bar("empty", er.position, er.size.x)
-	if ready:
-		_pui_bar("blue", er.position, er.size.x * clampf(mf, 0.0, 1.0))
-		draw_rect(Rect2(er.position.x + 4, er.position.y + 3, (er.size.x - 8) * clampf(mf, 0.0, 1.0), 1), Color(1, 1, 1, 0.2 + 0.2 * sin(_t * 5.0)))
-	else:
-		modulate_bar(er, mf)
-	draw_rect(Rect2(er.position.x + er.size.x * game.SPELL_COST / 100.0, er.position.y + 1, 1, er.size.y - 2), Color(1, 1, 1, 0.5))
-	_text(Vector2(er.end.x + 4, er.end.y - 1.0), "Zauber" if ready else "", S_XS - 1, Color(0.6, 0.85, 1.0))
-	var hp: int = game.hp
-	for i in n:
-		var f := 1.0 if hp >= (i + 1) * 2 else (0.5 if hp == i * 2 + 1 else 0.0)
-		_heart(Vector2(r.position.x + 5.0 + i * 13.0, r.position.y + 4.0), f)
+	var h = game.hero
+	var r := Rect2(8.0, 50.0, 158.0, 32.0)
+	_grad_rr(r, 8.0, Color(0.1, 0.06, 0.16, 0.88), Color(0.05, 0.03, 0.09, 0.88))
+	_rim_rr(r, 8.0, Color(1.0, 0.8, 0.45, 0.35))
+	# Stufe im goldenen Kreis (mit Klassen-Symbol, falls gewählt)
+	var mc := Vector2(r.position.x + 15.0, r.position.y + 16.0)
+	draw_circle(mc, 12.0, UI_GOLD2)
+	draw_circle(mc, 10.5, Color("2a1c12"))
+	draw_arc(mc, 12.0, -PI * 0.5, -PI * 0.5 + TAU * float(h.xp) / float(maxi(1, h.xp_need())), 24, Color("7fd0ff"), 2.0, true)
+	_text(Vector2(mc.x - 12, mc.y + 4.5), str(h.level), S_SM if h.level < 100 else S_XS, UI_GOLD, HORIZONTAL_ALIGNMENT_CENTER, 24.0)
+	var bx := r.position.x + 32.0
+	var bw := r.size.x - 38.0
+	# Leben
+	var hf := clampf(float(game.hp) / maxf(1.0, float(game.hp_max)), 0.0, 1.0)
+	var hr := Rect2(bx, r.position.y + 5.0, bw, 10.0)
+	_grad_rr(hr, 4.0, Color(0.2, 0.05, 0.07), Color(0.12, 0.03, 0.05))
+	if hf > 0.0:
+		_grad_rr(Rect2(hr.position, Vector2(maxf(8.0, hr.size.x * hf), hr.size.y)), 4.0,
+				Color(1.0, 0.45, 0.42) if hf > 0.3 else Color(1.0, 0.3, 0.3).lerp(Color(1, 1, 1), 0.3 * sin(_t * 8.0)), Color(0.75, 0.12, 0.16))
+	_text(Vector2(hr.position.x, hr.position.y + 8.5), "%d / %d" % [game.hp, game.hp_max], S_XS - 1, Color(1, 1, 1, 0.95), HORIZONTAL_ALIGNMENT_CENTER, hr.size.x)
+	# Energie für Zauber und Fertigkeiten
+	var er := Rect2(bx, r.position.y + 18.0, bw, 6.0)
+	var mf: float = clampf(game.mana / game.hero.mana_max(), 0.0, 1.0)
+	_grad_rr(er, 3.0, Color(0.05, 0.08, 0.2), Color(0.03, 0.05, 0.12))
+	if mf > 0.0:
+		_grad_rr(Rect2(er.position, Vector2(maxf(6.0, er.size.x * mf), er.size.y)), 3.0, Color(0.45, 0.75, 1.0), Color(0.2, 0.4, 0.9))
+	draw_rect(Rect2(er.position.x + er.size.x * game.SPELL_COST / game.hero.mana_max(), er.position.y + 1, 1, er.size.y - 2), Color(1, 1, 1, 0.5))
+	# Erfahrung
+	var xr := Rect2(bx, r.position.y + 27.0, bw, 2.0)
+	draw_rect(xr, Color(0, 0, 0, 0.5))
+	draw_rect(Rect2(xr.position, Vector2(xr.size.x * clampf(float(h.xp) / float(maxi(1, h.xp_need())), 0.0, 1.0), 2.0)), Color("ffd27a"))
+
+
+## Fertigkeiten-Leiste neben dem Lebensrahmen: 3 Felder mit Taste, Mana und Abklingzeit
+func _draw_skillbar() -> void:
+	var kl = game.klassen
+	if kl.cls == "":
+		if kl.can_choose():
+			var rr := Rect2(170.0, 54.0, 92.0, 24.0)
+			_grad_rr(rr, 7.0, Color(0.16, 0.08, 0.22, 0.88), Color(0.08, 0.04, 0.12, 0.88))
+			_rim_rr(rr, 7.0, Color(1.0, 0.8, 0.45, 0.25 + 0.35 * absf(sin(_t * 3.0))))
+			_text(Vector2(rr.position.x, rr.position.y + 10.0), "Klasse wählbar!", S_XS, UI_GOLD, HORIZONTAL_ALIGNMENT_CENTER, rr.size.x)
+			_text(Vector2(rr.position.x, rr.position.y + 19.0), "Menü -> Klasse", S_XS - 1, C_TXT, HORIZONTAL_ALIGNMENT_CENTER, rr.size.x)
+		return
+	var sk: Array = kl.skills()
+	var cc: Color = kl.ccol()
+	for i in sk.size():
+		var s: Array = sk[i]
+		var r := Rect2(170.0 + float(i) * 30.0, 52.0, 28.0, 28.0)
+		_grad_rr(r, 6.0, Color(0.14, 0.08, 0.2, 0.92), Color(0.06, 0.03, 0.1, 0.92))
+		var ok: bool = float(game.mana) >= float(s[2]) and float(kl.cds[i]) <= 0.0
+		_rim_rr(r, 6.0, Color(cc.r, cc.g, cc.b, 0.85 if ok else 0.3))
+		draw_texture_rect(_u3(str(s[1])), Rect2(r.position + Vector2(5, 4), Vector2(18, 18)), false,
+				Color(1, 1, 1, 1) if float(game.mana) >= float(s[2]) else Color(0.5, 0.6, 1.0, 0.55))
+		var cdf: float = float(kl.cds[i]) / float(s[3])
+		if cdf > 0.0:
+			draw_rect(Rect2(r.position.x + 2, r.position.y + 2 + (r.size.y - 4) * (1.0 - cdf), r.size.x - 4, (r.size.y - 4) * cdf), Color(0, 0, 0, 0.6))
+			_text(Vector2(r.position.x, r.position.y + 17.0), str(int(ceilf(float(kl.cds[i])))), S_SM, Color(1, 1, 1, 0.95), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		_text(Vector2(r.end.x - 9, r.end.y - 1.5), str(kl.KEYS[i]), S_XS - 1, UI_GOLD)
+	_text(Vector2(170.0, 89.0), kl.cname(), S_XS, cc, HORIZONTAL_ALIGNMENT_CENTER, 88.0)
+
+
+## Menü-Seite "Klasse": vier Klassen nebeneinander, Fertigkeiten darunter
+func _draw_klasse() -> void:
+	var kl = game.klassen
+	_tabbar("klasse")
+	var r := Rect2(18, 32, 604, 314)
+	var sub := "Ab Heldenstufe %d · erste Wahl kostenlos, Wechsel %d Münzen" % [kl.UNLOCK, kl.SWITCH_COST]
+	_shell(r, "Klasse", sub, "rpg_swords")
+	var top := r.position.y + 50.0
+	var cw := (r.size.x - 24.0 - 3.0 * 8.0) / 4.0
+	for i in kl.ORDER.size():
+		var id: String = kl.ORDER[i]
+		var c: Array = kl.CLASSES[id]
+		var col: Color = c[1]
+		var cr := Rect2(r.position.x + 12.0 + float(i) * (cw + 8.0), top, cw, r.end.y - top - 14.0)
+		var on: bool = kl.cls == id
+		_hit(cr, "klasse", i)
+		var hv := _is_hover("klasse", i)
+		_card(cr, "", on or hv)
+		if on:
+			_rim_rr(cr.grow(1.0), 8.0, Color(col.r, col.g, col.b, 0.6 + 0.3 * sin(_t * 4.0)))
+		draw_circle(Vector2(cr.get_center().x, cr.position.y + 24.0), 17.0, Color(col.r, col.g, col.b, 0.25))
+		draw_arc(Vector2(cr.get_center().x, cr.position.y + 24.0), 17.0, 0.0, TAU, 32, col, 1.5, true)
+		draw_texture_rect(_u3(str(c[2])), Rect2(cr.get_center().x - 11.0, cr.position.y + 13.0, 22, 22), false)
+		_text(Vector2(cr.position.x, cr.position.y + 54.0), str(c[0]), S_MD, col, HORIZONTAL_ALIGNMENT_CENTER, cr.size.x)
+		var y := cr.position.y + 66.0
+		for ln in _wrap(str(c[3]), cr.size.x - 12.0, S_XS):
+			_text(Vector2(cr.position.x + 6, y), str(ln), S_XS, C_TXT, HORIZONTAL_ALIGNMENT_CENTER, cr.size.x - 12.0)
+			y += 9.0
+		y += 2.0
+		for ln in _wrap(str(c[4]), cr.size.x - 12.0, S_XS - 1):
+			_text(Vector2(cr.position.x + 6, y), str(ln), S_XS - 1, UI_GOLD, HORIZONTAL_ALIGNMENT_CENTER, cr.size.x - 12.0)
+			y += 8.0
+		y += 4.0
+		var sk: Array = kl.SKILLS[id]
+		for j in sk.size():
+			var s: Array = sk[j]
+			var sr := Rect2(cr.position.x + 5.0, y, cr.size.x - 10.0, 39.0)
+			_grad_rr(sr, 4.0, Color(0, 0, 0, 0.25), Color(0, 0, 0, 0.15))
+			draw_texture_rect(_u3(str(s[1])), Rect2(sr.position + Vector2(3, 3), Vector2(13, 13)), false)
+			_text(Vector2(sr.position.x + 19, sr.position.y + 11.0), str(s[0]), S_XS, Color(1, 1, 1, 0.95))
+			_text(Vector2(sr.end.x - 14, sr.position.y + 11.0), str(kl.KEYS[j]), S_XS, UI_GOLD)
+			var ly := sr.position.y + 20.0
+			for ln2 in _wrap(str(s[4]), sr.size.x - 6.0, S_XS - 1).slice(0, 2):
+				_text(Vector2(sr.position.x + 3, ly), str(ln2), S_XS - 1, C_TXT)
+				ly += 8.0
+			_text(Vector2(sr.position.x + 3, sr.end.y - 2.0), "%d Mana · %s s" % [int(s[2]), str(s[3])], S_XS - 1, Color("9fc4ff"))
+			y += 42.0
+		var bl := "Gewählt" if on else ("Wählen" if kl.can_choose() else "ab Stufe %d" % kl.UNLOCK)
+		_btn2(Rect2(cr.position.x + 10.0, cr.end.y - 24.0, cr.size.x - 20.0, 18.0), bl, not on and kl.can_choose(), "klasse", i, kl.can_choose())
 
 
 ## Kette in der Wildnis: Siege kurz hintereinander, mit ablaufendem Balken
@@ -5627,8 +5751,8 @@ const UI_LINE := Color(1, 1, 1, 0.08)
 const UI_GOLD := Color("ffd27a")
 const UI_GOLD2 := Color("e9962f")
 const UI_DIM := Color("8a7ea6")
-const TAB_ICONS := {"inventory": "rpg_cargo_bag", "held": "rpg_swords", "guide": "rpg_feather", "look": "rpg_healing_magic", "kostuem": "rpg_lightning"}
-const TAB_NAMES := {"inventory": "Inventar", "held": "Held", "guide": "Guide", "look": "Aussehen", "kostuem": "Kostüm"}
+const TAB_ICONS := {"inventory": "rpg_cargo_bag", "held": "rpg_swords", "klasse": "rpg_shield", "guide": "rpg_feather", "look": "rpg_healing_magic", "kostuem": "rpg_lightning"}
+const TAB_NAMES := {"inventory": "Inventar", "held": "Held", "klasse": "Klasse", "guide": "Guide", "look": "Aussehen", "kostuem": "Kostüm"}
 
 var _rr_cache := {}
 var _tab_px := -1.0
@@ -5974,7 +6098,7 @@ func _field(r: Rect2, val: String, ph: String, t: String, focus: bool) -> void:
 func _draw_coop() -> void:
 	var r := Rect2(30, 18, 580, 326)
 	var C = Coop
-	var sub := "Zusammen auf einem Hof spielen - jeder mit eigener Figur und eigenem Inventar"
+	var sub := "Zusammen spielen - jeder mit eigenem Hof, eigener Figur und eigenem Inventar"
 	_shell(r, "Online-Koop", sub, "rpg_feather", false)
 	var top := r.position.y + 54.0
 	var colw := (r.size.x - 34.0) * 0.5
@@ -5986,7 +6110,7 @@ func _draw_coop() -> void:
 	var y := lc.position.y + 54.0
 	if C.is_guest():
 		_text(Vector2(lc.position.x + 10, y + 4), "Du bist zu Gast", S_MD + 1, UI_GOLD)
-		_text(Vector2(lc.position.x + 10, y + 18), "Geld, Inventar und Figur werden in", S_XS + 1, UI_DIM)
+		_text(Vector2(lc.position.x + 10, y + 18), "Dein Hof, Geld und Inventar bleiben in", S_XS + 1, UI_DIM)
 		_text(Vector2(lc.position.x + 10, y + 28), "deinem eigenen Spielstand gespeichert.", S_XS + 1, UI_DIM)
 		_btn2(Rect2(lc.position.x + 10, y + 40, lc.size.x - 20, 22), "Hof verlassen und heimgehen", true, "coop_leave")
 	elif C.is_host():
@@ -5999,12 +6123,12 @@ func _draw_coop() -> void:
 		_btn2(Rect2(lc.position.x + 10, y + 52, lc.size.x - 20, 22), "Hof schließen", false, "coop_stop")
 	else:
 		_text(Vector2(lc.position.x + 10, y + 4), "Deinen Hof öffnen", S_MD + 1, C_TXT)
-		_text(Vector2(lc.position.x + 10, y + 18), "Andere kommen auf deinen Hof und spielen", S_XS + 1, UI_DIM)
-		_text(Vector2(lc.position.x + 10, y + 28), "mit dir zusammen (bis zu 4 Spieler).", S_XS + 1, UI_DIM)
+		_text(Vector2(lc.position.x + 10, y + 18), "Andere kommen in deine Welt, jeder baut", S_XS + 1, UI_DIM)
+		_text(Vector2(lc.position.x + 10, y + 28), "seinen eigenen Hof (bis zu 4 Spieler).", S_XS + 1, UI_DIM)
 		_btn2(Rect2(lc.position.x + 10, y + 40, lc.size.x - 20, 22), "Hof öffnen  (H)", true, "coop_host")
 	# Spielerliste
 	var py := lc.position.y + 140.0
-	_text(Vector2(lc.position.x + 10, py), "AUF DEM HOF", S_XS - 1, UI_DIM)
+	_text(Vector2(lc.position.x + 10, py), "MITSPIELER", S_XS - 1, UI_DIM)
 	var ro: Array = C.roster()
 	if ro.is_empty():
 		_text(Vector2(lc.position.x + 10, py + 14), "noch niemand verbunden", S_SM, UI_DIM)

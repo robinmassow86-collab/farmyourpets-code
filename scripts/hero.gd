@@ -63,8 +63,12 @@ func setup(game) -> void:
 			ARMOR_ORDER.append(aid)
 
 
+const MAX_LEVEL := 200
+
+
+## Erfahrung bis zur nächsten Stufe: anfangs schnell, oben sehr langsam (wie in Rappelz, Stufe 200 ist das Ende)
 func xp_need() -> int:
-	return 40 + level * level * 25
+	return 30 + 8 * level * level
 
 
 func gain_xp(n: int) -> void:
@@ -74,12 +78,15 @@ func gain_xp(n: int) -> void:
 		n = int(roundf(float(n) * 1.5))
 	if g.gear != null and g.gear.perk("xp") > 0.0:
 		n = int(roundf(float(n) * (1.0 + g.gear.perk("xp"))))
+	if level >= MAX_LEVEL:
+		return
 	xp += n
 	g.hud.floater(g.player + Vector2(0, -26), "+%d EP" % n, Color(0.6, 0.9, 1.0))
-	while xp >= xp_need():
+	while xp >= xp_need() and level < MAX_LEVEL:
 		xp -= xp_need()
 		level += 1
 		points += 3
+		g.hp_max += 1
 		g.hp = g.hp_max
 		g.play_jingle("victory")
 		g._play("levelup", -6.0)
@@ -101,14 +108,14 @@ func add_stat(k: String) -> void:
 
 
 func dmg_mult() -> float:
-	var m := 1.0 + 0.05 * float(int(stats["str"]))
+	var m := (1.0 + 0.05 * float(int(stats["str"]))) * (1.0 + 0.02 * float(level - 1))
 	if float(g.buffs.get("power", 0.0)) > 0.0:
 		m *= 1.25
 	return m
 
 
 func mana_max() -> float:
-	return 100.0 + 10.0 * float(int(stats["mag"])) + (g.gear.mana_bonus() if g.gear != null else 0.0)
+	return 100.0 + 10.0 * float(int(stats["mag"])) + (g.gear.mana_bonus() if g.gear != null else 0.0) + (g.klassen.mana_bonus() if g.klassen != null else 0.0)
 
 
 func armor() -> int:
@@ -122,7 +129,7 @@ func armor() -> int:
 
 func block_power() -> float:
 	var id: String = equip["schild"]
-	return 0.5 if id == "" else minf(0.98, float(ARMOR[id][2]) / 100.0 + (g.gear.block_bonus() if g.gear != null else 0.0))
+	return 0.5 if id == "" else minf(0.98, float(ARMOR[id][2]) / 100.0 + (g.gear.block_bonus() if g.gear != null else 0.0) + (g.klassen.block_bonus() if g.klassen != null else 0.0))
 
 
 ## Schaden nach Rüstung und Blocken. Gibt die tatsächlichen halben Herzen zurück.
