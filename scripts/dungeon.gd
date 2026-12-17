@@ -2130,7 +2130,7 @@ func _player_hit() -> void:
 			else:
 				_apply_status(e, dmg)
 			if crit_hit:
-				g.vfx.add("gp_crit", (e["p"] as Vector2) + Vector2(0, -14.0 * float(e["sc"])), Color(1, 1, 1, 1), 0.9)
+				g.fxe("hit_crit", (e["p"] as Vector2) + Vector2(0, 2.0 - 14.0 * float(e["sc"])), 0.9)
 			any = true
 	for p in props:
 		var d2: Vector2 = (p["p"] as Vector2) + Vector2(0.0, -6.0) - origin
@@ -2290,7 +2290,7 @@ func _damage_enemy(e: Dictionary, dmg: float, dir: Vector2, silent: bool = false
 	var el: String = g.ItemsScript.element(g.weapon, g.WEAPONS[g.weapon])
 	var esc := float(e["sc"])
 	if not silent:
-		g.vfx.add("gp_" + el, pos + Vector2(randf_range(-3, 3), -12.0 * esc + randf_range(-3, 3)), Color(1, 1, 1, 1),
+		g.vfx.add("fx_spike" if el == "nature" else "gp_" + el, pos + Vector2(randf_range(-3, 3), -12.0 * esc + randf_range(-3, 3)), Color(1, 1, 1, 1),
 				{"phys": 0.55, "fire": 0.9, "ice": 0.6, "bolt": 0.9, "nature": 0.85, "blood": 0.8, "holy": 0.42, "dark": 0.6}.get(el, 0.6) * esc)
 		if el == "ice":
 			g.vfx.add("gp_frost", pos + Vector2(0.0, -14.0 * esc), Color(1, 1, 1, 0.9), 0.7 * esc)
@@ -2307,11 +2307,7 @@ func _damage_enemy(e: Dictionary, dmg: float, dir: Vector2, silent: bool = false
 		if not e["boss"] and not KINDS[e["kind"]].has("peaceful"):
 			mob_dead += 1
 		g.hitstop = 0.12
-		g.vfx.add("puff", pos + Vector2(0.0, -10.0 * float(e["sc"])), Color(1, 1, 1, 1), 0.75 * float(e["sc"]))
-		g.vfx.add("gp_kill" if el == "phys" or el == "fire" else "gp_" + el, pos + Vector2(0.0, -12.0 * esc), Color(1, 1, 1, 1), 0.8 * esc, 0.8)
-		g.vfx.add("gp_smoke", pos + Vector2(0.0, -4.0), Color(1, 1, 1, 0.8), 0.7 * esc)
-		if KINDS[e["kind"]].has("ranged") or e["kind"] == "wizard" or e["kind"] == "ghost":
-			g.vfx.add("nebula", pos + Vector2(0.0, -12.0), Color(0.75, 0.55, 1.0, 0.6), 0.6)
+		g.fxe("kill", pos, 0.8 * esc)
 		_bleed(e, pos, true)
 		if e["kind"] == "toaster" or KINDS[e["kind"]].has("turret") or e["kind"] == "alienqueen":
 			g._play("boom", -10.0, randf_range(0.8, 1.0))
@@ -2367,7 +2363,7 @@ func _damage_enemy(e: Dictionary, dmg: float, dir: Vector2, silent: bool = false
 					g.gruft_cp_t = g.gruft_t
 					g.gruft_cp_pow = g.gruft_pow
 					g._say("Speicherstand! Beim nächsten Mal geht es ab Ebene %d weiter." % (sub + 1))
-					g._holy(g.player)
+					g.fxe("boss_kill", g.player)
 					g._save_game()
 			elif mode == "cave":
 				g.floor_cleared(depth)
@@ -2381,11 +2377,7 @@ func _damage_enemy(e: Dictionary, dmg: float, dir: Vector2, silent: bool = false
 				descend_end = true
 				g._say("Endboss besiegt! Ein Portal bringt dich zurück zum Anfang. Die Truhe birgt vielleicht eine Waffe!")
 			g.play_jingle("victory")
-			g.vfx.add("explosion", pos + Vector2(0.0, -14.0), Color(1, 1, 1, 1), 0.9)
-			g.vfx.add("eldenring", pos + Vector2(0.0, -10.0), Color(1.0, 0.8, 0.6, 0.9), 1.1)
-			g.vfx.add("holy", pos + Vector2(0.0, -22.0), Color(1, 1, 1, 1), 1.3)
-			g.vfx.add("wheel", pos + Vector2(0.0, -6.0), Color(1.0, 0.8, 0.5, 0.8), 1.0, 0.8)
-			g.vfx.add("constellation", pos + Vector2(0.0, -16.0), Color(1.0, 0.9, 0.7, 0.7), 1.0, 0.7)
+			g.fxe("boss_kill", pos)
 			g._play("hatch", -2.0)
 			g.shake_t = 0.5
 			g._ring(pos, Color(0.7, 0.8, 1.0, 0.9), 0.8, 4.0, 90.0)
@@ -2435,7 +2427,7 @@ func _fell_tree(n: int) -> void:
 	for k in 14:
 		g._puff(tp + Vector2(randf_range(-10, 10), randf_range(-30, -6)), _leaf_col().lightened(randf_range(0.0, 0.25)),
 				Vector2(randf_range(-60, 60), randf_range(-60, 10)), 0.7, 1.8, 2.0)
-	g.vfx.add("gp_smoke", tp + Vector2(0, -6), Color(1, 1, 1, 0.7), 0.6)
+	g.fxe("tree_fall", tp)
 	g.shake_t = maxf(g.shake_t, 0.15)
 	g._play("chop", -1.0, 0.7)
 	for k in randi_range(2, 4):
@@ -2466,7 +2458,7 @@ func _break_prop(n: int) -> void:
 	for k in 10:
 		g._puff(pos + Vector2(randf_range(-5, 5), -6.0), pc.lightened(randf_range(0.0, 0.3)),
 				Vector2(randf_range(-50, 50), randf_range(-60, -10)), 0.5, 1.6, -2.5)
-	g.vfx.add("hit", pos + Vector2(0.0, -6.0), Color(1.0, 0.95, 0.85, 0.6), 0.35)
+	g.fxe("prop_break", pos)
 	if p["kind"] == "pot":
 		var pcl: int = p.get("c", 0)
 		for k in 6:

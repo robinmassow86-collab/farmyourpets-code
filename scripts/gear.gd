@@ -486,7 +486,6 @@ func update(delta: float) -> void:
 		if _heal_t > 12.0:
 			_heal_t = 0.0
 			g.heal(1)
-			g.vfx.add("twinkle", g.player + Vector2(0, -16), Color(0.5, 0.9, 1.0, 0.9), 0.4)
 
 
 func draw_pet(c: CanvasItem) -> void:

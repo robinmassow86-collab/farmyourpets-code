@@ -267,8 +267,7 @@ func interact() -> void:
 		g._play("cz_gift_love", -6.0, 1.2)
 		g._ring(ap + Vector2(0, -10), Color(1.0, 0.55, 0.95), 0.8, 4.0, 50.0)
 		g._ring(ap + Vector2(0, -10), Color(1.0, 0.9, 0.5), 0.6, 3.0, 30.0)
-		g._burst(ap + Vector2(0, -18), "sparkle")
-		g.vfx.add("gp_crown", ap + Vector2(0, -34), Color(1, 1, 1, 1), 0.8)
+		g.fxe("fusion", ap)
 		var lv: int = g.tame.lv_of(res)
 		var msg := "%s ist jetzt %s!" % [str(res["name"]), g.tame.label(res)]
 		if lv == 2 or lv == 4:
@@ -295,7 +294,7 @@ func interact() -> void:
 		g._say("%d frische Eier eingesammelt" % eggs)
 		g._play("harvest", -4.0, 1.2)
 		for k in mini(eggs, 6):
-			g._burst(ORIGIN + Vector2(156.0 + k * 9.0, 46.0), "sparkle")
+			g.fxe("eggs", ORIGIN + Vector2(156.0 + k * 9.0, 46.0), 0.6)
 		eggs = 0
 		return
 	if s == "feed":
@@ -306,7 +305,7 @@ func interact() -> void:
 				if bool(g.town.pens[k]["fed"]):
 					n += 1
 		if n > 0:
-			g._burst(ORIGIN + Vector2(240, 80), "sparkle")
+			g.fxe("feed", ORIGIN + Vector2(240, 80))
 			for a in animals:
 				if a["k"] != "cow":
 					a["joy"] = 1.5
@@ -329,7 +328,7 @@ func interact() -> void:
 						a2["to"] = a2["p"]
 			g._say("%s begleitet dich jetzt!" % g.tame.label(g.tame.tamed[ti]))
 			g._play("cz_gift_love", -4.0, 1.1)
-			g._burst(g.tame.cp + Vector2(0, -14), "sparkle")
+			g.fxe("companion", g.tame.cp)
 		return
 	if na >= 0:
 		var a: Dictionary = animals[na]
@@ -342,9 +341,10 @@ func interact() -> void:
 			g._say("Frische Milch gemolken (+1)")
 			g._play("water", -6.0, 1.3)
 			g._burst(ORIGIN + (a["p"] as Vector2) + Vector2(0, -6), "water")
+			g.fxe("milk", ORIGIN + (a["p"] as Vector2))
 		else:
 			g._play("cz_gift_love", -8.0, 1.2)
-			g._burst(ORIGIN + (a["p"] as Vector2) + Vector2(0, -14), "sparkle")
+			g.fxe("pet_animal", ORIGIN + (a["p"] as Vector2))
 		var pkey := "%s:%d" % [kind, na]
 		if not petted.has(pkey):
 			petted[pkey] = true

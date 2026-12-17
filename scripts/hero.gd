@@ -83,8 +83,7 @@ func gain_xp(n: int) -> void:
 		g.hp = g.hp_max
 		g.play_jingle("victory")
 		g._play("levelup", -6.0)
-		g._holy(g.player)
-		g.vfx.add("gp_levelup", g.player + Vector2(0.0, -34.0), Color(1, 1, 1, 1), 0.9)
+		g.fxe("level_up", g.player, 0.9)
 		g._say("Stufe %d! Du hast 3 Punkte zum Verteilen (Inventar -> Held)" % level)
 		g._check_achievements()
 

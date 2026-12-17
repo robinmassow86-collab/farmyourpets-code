@@ -122,7 +122,7 @@ func tame(s: Dictionary) -> void:
 	e["happy"] = 1.5
 	g._play("select", -6.0, 0.8 if sp == "dog" else 1.3)
 	for k in 4:
-		g.vfx.add("twinkle", (e["p"] as Vector2) + Vector2(randf_range(-6, 6), -14 + randf_range(-4, 4)), Color(1.0, 0.5, 0.6), 0.4)
+		g.fxe("tame_pet", (e["p"] as Vector2) + Vector2(randf_range(-6, 6), -14 + randf_range(-4, 4)), 0.5)
 	if int(trust[sp]) >= 100:
 		_adopt(sp, e)
 
@@ -142,7 +142,7 @@ func _adopt(sp: String, e: Dictionary) -> void:
 	add_pet(sp, breed, nm, 25.0)
 	g._say("%s vertraut dir jetzt und zieht bei dir ein! Schau im Haus nach." % nm)
 	g.play_jingle("victory")
-	g._holy(e["p"])
+	g.fxe("adopt", e["p"])
 	g._stat_add("gezaehmt", 1)
 	e["gone"] = true
 	e["back_day"] = int(g.day) + 1
@@ -342,7 +342,7 @@ func care(action: int) -> void:
 			g._say("%s %s" % [nm, "schnurrt zufrieden" if str(p["sp"]) == "cat" else "wedelt mit dem Schwanz"])
 			g._play("cz_gift_love", -6.0, 1.1 if str(p["sp"]) == "cat" else 0.95)
 			for n in 5:
-				g.vfx.add("twinkle", wpos + Vector2(randf_range(-6, 6), -12 + randf_range(-4, 4)), Color(1.0, 0.5, 0.6), 0.4)
+				g.fxe("pet_care", wpos + Vector2(randf_range(-6, 6), -12 + randf_range(-4, 4)), 0.5)
 		2:
 			if not has_toy(str(p["sp"])):
 				g._say("Kauf bei Tom ein Spielzeug (Ball, Maus, Knochen oder Kratzbaum)")

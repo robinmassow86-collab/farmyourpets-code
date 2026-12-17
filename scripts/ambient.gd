@@ -189,6 +189,7 @@ func _update_falls(delta: float) -> void:
 				g._play("harvest", -6.0, 1.2)
 				g._stat_add("gesammelt", 1)
 				g._burst((d["p"] as Vector2) + Vector2(0, -4), "sparkle")
+				g.fxe("fruit", d["p"], 0.7)
 				falls.remove_at(n)
 				continue
 			if float(d["rest"]) <= 0.0:

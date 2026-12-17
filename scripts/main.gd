@@ -1014,7 +1014,7 @@ func _ready() -> void:
 			get_tree().create_timer(1.5).timeout.connect(func() -> void:
 				_say(dly)
 				play_jingle("complete")
-				vfx.add("gp_crown", player + Vector2(0.0, -30.0), Color(1, 1, 1, 1), 1.0))
+				fxe("daily", player))
 	if open_coop and not title_open:
 		open_coop = false
 		menu_open = true
@@ -1640,7 +1640,7 @@ func ui_click(h: Dictionary) -> void:
 			if got != "":
 				_say("Ein %s ist geschlüpft! (Inventar -> Kostüm)" % gear.PETS[got][0])
 				play_jingle("victory")
-				_holy(player)
+				fxe("hatch", player)
 				_save_game()
 		"cwing":
 			var wid: String = gear.WING_ORDER[i]
@@ -2151,7 +2151,6 @@ func _edit_ui(h: Dictionary) -> void:
 					_stat_add("furniture", 1)
 					_say("Tom hat dir %s gebracht - liegt im Lager" % str(e[1]))
 					_play("buy")
-					_holy(player)
 
 
 func audio_info() -> String:
@@ -2352,8 +2351,7 @@ func _story_turnin(npc: String, opt: Dictionary) -> void:
 		if c.has("cine_out"):
 			cine_start(str(c["kind"]), c["cine_out"])
 	_say(msg)
-	_fx(player + Vector2(0, -14))
-	_holy(player)
+	fxe("story", player)
 	_play("buy")
 	_save_game()
 
@@ -2823,7 +2821,7 @@ func find_shroom(lvl: int) -> void:
 		_say("Neu im Pilzalbum: %s! (%d von 30)" % [sd[0], shrooms.size()])
 		_play("cz_gift_love", -4.0, 1.2)
 		_ring(player + Vector2(0.0, -10.0), ItemsScript.RAR_COL[int(sd[1])], 0.8, 3.0, 50.0)
-		vfx.add("twinkle", player + Vector2(0.0, -24.0), Color(1, 1, 0.9), 0.8)
+		fxe("album_new", player)
 		_shroom_reward(shrooms.size())
 		_check_achievements()
 	else:
@@ -2855,7 +2853,7 @@ func _shroom_reward(n: int) -> void:
 		_:
 			return
 	play_jingle("victory")
-	_holy(player)
+	fxe("album_reward", player)
 
 
 ## Zähm-Zeile fürs Monsterbuch: Fähigkeit und wie viele man hat
@@ -3382,7 +3380,7 @@ func give_gift(id: String) -> void:
 		line = "Du hast an meinen Geburtstag gedacht! " + line
 		_stat_add("geburtstage", 1)
 		for q in 3:
-			_burst(player + Vector2(randf_range(-20, 20), -20.0 - q * 6.0), "sparkle")
+			fxe("gift", player + Vector2(randf_range(-20, 20), -20.0 - q * 6.0), 0.6)
 	dlg = {"npc": id, "lines": [line, "%s mag dich: %d von 10 Herzen." % [nm, hearts(id)]], "i": 0, "t": 0.0, "after": "", "choices": [], "sel": 0}
 	_play("cz_gift_love", -4.0)
 	_stat_add("geschenke", 1)
@@ -3536,8 +3534,7 @@ func _turn_in(id: String) -> void:
 	town.npc_taken[id] = false
 	_stat_add("auftraege", 1)
 	_say("Auftrag erledigt: +%d Münzen" % int(q["coins"]))
-	_fx(player + Vector2(0, -14))
-	_holy(player)
+	fxe("quest", player)
 	_play("buy")
 
 
@@ -3581,9 +3578,7 @@ func _check_quest() -> void:
 	_say(text)
 	_play("buy")
 	play_jingle("complete")
-	_fx(player + Vector2(0, -14))
-	_burst(player + Vector2(0, -14), "sparkle")
-	vfx.add("wheel", player + Vector2(0, -14), Color(1.0, 0.85, 0.4, 0.7), 0.6)
+	fxe("quest", player)
 	quest_i += 1
 	hero.gain_xp(30 + quest_i * 5)
 	if quest_i < QUESTS.size():
@@ -4198,12 +4193,11 @@ func _shop_buy(idx: int) -> void:
 	if kind == "tool":
 		tool_lv[key] = int(tool_lv[key]) + 1
 		_say("%s verbessert!" % it["label"])
-		_fx(player + Vector2(0, -14))
-		_holy(player)
+		fxe("upgrade", player)
 	elif kind == "boots":
 		boots += 1
 		_say("Wanderstiefel gekauft!")
-		_fx(player + Vector2(0, -14))
+		fxe("boots", player)
 	elif kind == "gbuy":
 		gear.add(key, 1)
 		_say("%s gekauft (jetzt %d)" % [gear.name_of(key), gear.have(key)])
@@ -4212,12 +4206,12 @@ func _shop_buy(idx: int) -> void:
 		gear.wings_owned.append(key)
 		gear.wing = key
 		_say("%s angelegt! (Inventar -> Kostüm)" % gear.WINGS[key][0])
-		_holy(player)
+		fxe("wings", player)
 		play_jingle("victory")
 	elif kind == "wup":
 		wlv[key] = int(wlv.get(key, 0)) + 1
 		_say("%s ist jetzt +%d!" % [WEAPONS[key]["name"], int(wlv[key])])
-		_holy(player)
+		fxe("upgrade", player)
 		_play("stone", -2.0, 1.2)
 		_stat_add("schmied", 1)
 	elif kind == "gup":
@@ -4227,13 +4221,13 @@ func _shop_buy(idx: int) -> void:
 		else:
 			gadgets[key] = gl2 + 1
 		_say("%s ist jetzt Stufe %d!" % [ItemsScript.GADGETS[key]["name"], gl2 + 1])
-		_holy(player)
+		fxe("upgrade", player)
 		_play("stone", -2.0, 1.2)
 		_stat_add("schmied", 1)
 		_check_achievements()
 	elif kind == "armor":
 		hero.buy(key)
-		_holy(player)
+		fxe("armor", player)
 	elif kind == "scroll":
 		portal_scrolls += 1
 		_say("Portal-Schriftrolle gekauft (%d)" % portal_scrolls)
@@ -4255,18 +4249,17 @@ func _shop_buy(idx: int) -> void:
 			_say("Dein neues Pferd steht neben dir - E zum Aufsteigen!")
 		else:
 			_say("Dein Pferd hat jetzt das Fell: %s" % HORSE_COLS[key])
-		_holy(horse_pos)
+		fxe("horse", horse_pos)
 		play_jingle("complete")
 	elif kind == "machine":
 		werk.build(key)
 		_stat_add("maschinen", 1)
 		_say("%s steht jetzt im Werkhof rechts neben dem Händler!" % werk.MACHINES[key]["name"])
-		_fx(player + Vector2(0, -14))
-		_holy(werk.MACHINES[key]["pos"])
+		fxe("machine", werk.MACHINES[key]["pos"])
 	elif kind == "build":
 		town.pending[key] = true
 		_say("%s bezahlt! Auf deinem Hof mit Taste P einen freien Platz wählen." % town.BUILD_INFO[key]["name"])
-		_fx(player + Vector2(0, -14))
+		fxe("buy", player)
 	elif kind == "fencekit":
 		town.fence_kit += 10
 		_say("10 Zäune gekauft - auf dem Hof mit Taste P setzen")
@@ -4715,7 +4708,6 @@ func _buff_tick(delta: float) -> void:
 		if _regen_t >= 5.0:
 			_regen_t = 0.0
 			hp = mini(hp_max, hp + 1)
-			vfx.add("bubbles", player + Vector2(0.0, -8.0), Color(0.5, 1.0, 0.6), 0.5)
 
 
 func _eat() -> void:
@@ -4801,8 +4793,7 @@ func _meteor_update(delta: float) -> void:
 	if meteor_day == day and meteor_t - delta < 1.6 and meteor_t >= 1.6:
 		shake_t = 0.6
 		_play("stone", 0.0, 0.5)
-		vfx.add("explosion", meteor_pos + Vector2(0, -8), Color(1, 1, 1, 1), 0.8)
-		vfx.add("eldenring", meteor_pos, Color(0.4, 1.0, 0.7, 0.9), 0.6)
+		fxe("meteor", meteor_pos)
 		flash_light(meteor_pos, 1.5)
 		for k in 30:
 			_puff(meteor_pos, Color(0.6, 0.5, 0.45, 0.9), Vector2.from_angle(randf() * TAU) * randf_range(30, 110), 0.9, 2.5, 1.0)
@@ -4938,11 +4929,11 @@ func hurt_player(dmg: int, from: Vector2) -> void:
 		dmg = maxi(1, int(roundf(float(dmg) * 0.7)))
 	if dmg <= 0:
 		inv_t = 0.35
-		vfx.add("gp_ice", player + Vector2(0.0, -12.0), Color(1, 1, 1, 0.9), 0.45)
+		fxe("hurt_cold", player)
 		return
 	hp -= dmg
 	hitstop = 0.08
-	vfx.add("gp_blood" if blood_on else "gp_phys", player + Vector2(0.0, -10.0), Color(1, 1, 1, 1), 0.6)
+	fxe("hurt", player)
 	inv_t = 0.9
 	shake_t = 0.3
 	_play("nope", -2.0, 0.8)
@@ -4957,7 +4948,7 @@ func hurt_player(dmg: int, from: Vector2) -> void:
 		tame.phoenix_day = day
 		hp = hp_max
 		_say("Phönix! %s rettet dich vor der Ohnmacht" % tame.label(tame.tamed[tame.active]))
-		_holy(player)
+		fxe("phoenix", player)
 		_ring(player + Vector2(0, -8), Color(1.0, 0.6, 0.3), 0.8, 4.0, 60.0)
 		inv_t = 2.0
 		return
@@ -5172,7 +5163,7 @@ func _loot_weapon(rar: int, fl: int) -> void:
 		var wid: String = str(own[randi() % own.size()])
 		wlv[wid] = int(wlv.get(wid, 0)) + 1
 		_say("%s wurde aufgewertet: +%d!" % [WEAPONS[wid]["name"], int(wlv[wid])])
-		_holy(player)
+		fxe("loot_weapon", player)
 	else:
 		coins += 100 * maxi(1, fl / 5)
 		_say("Beute: %d Münzen" % (100 * maxi(1, fl / 5)))
@@ -5191,7 +5182,7 @@ func _loot_armor(rar: int, fl: int) -> void:
 			_say("%s: %s gefunden! (Inventar -> Held)" % [ItemsScript.RAR_NAMES[r], hero.ARMOR[got][1]])
 			play_jingle("victory")
 			_ring(player + Vector2(0.0, -10.0), rc, 1.0, 4.0, 70.0)
-			_holy(player)
+			fxe("armor", player)
 			return
 	coins += 80 * maxi(1, fl / 5)
 	_say("Beute: %d Münzen" % (80 * maxi(1, fl / 5)))
@@ -5220,7 +5211,7 @@ func _loot_gadget(rar: int) -> void:
 	_say("Arbeitsgerät: %s%s! %s" % [gd["name"], (" Stufe %d" % (lv + 1)) if lv > 0 else " gefunden", gd["desc"]])
 	play_jingle("victory")
 	_ring(player + Vector2(0.0, -10.0), rc, 1.0, 4.0, 70.0)
-	_holy(player)
+	fxe("loot_gadget", player)
 
 
 func _award_weapon(wid: String) -> void:
@@ -5241,11 +5232,7 @@ func _award_weapon(wid: String) -> void:
 	for k in 26:
 		_puff(player + Vector2(0.0, -14.0), col, Vector2.from_angle(randf() * TAU) * randf_range(30.0, 90.0), 0.9, 2.0, -2.0)
 	_ring(player + Vector2(0.0, -10.0), col, 1.0, 4.0, 80.0)
-	vfx.add("wheel", player + Vector2(0.0, -12.0), col, 0.9)
-	vfx.add("burst", player + Vector2(0.0, -12.0), col, 1.0)
-	vfx.add("hit", player + Vector2(0.0, -10.0), col, 1.6)
-	vfx.add("twinkle", player + Vector2(0.0, -26.0), Color(1, 1, 1, 1), 0.9)
-	_holy(player)
+	fxe("loot_weapon", player)
 
 
 func flash_light(p: Vector2, strength: float = 1.0) -> void:
@@ -5254,9 +5241,61 @@ func flash_light(p: Vector2, strength: float = 1.0) -> void:
 
 # Lichtsäule von oben (Holy VFX) plus kurzer Lichtblitz
 func _holy(p: Vector2) -> void:
-	vfx.add("holy", p + Vector2(0.0, -22.0), Color(1, 1, 1, 1), 1.0)
-	vfx.add("holy", p + Vector2(0.0, -22.0), Color(1, 0.95, 0.7, 0.5), 1.0, 0.8)
 	flash_light(p + Vector2(0, -14), 1.0)
+
+
+## Effekt-Tabelle: jede Aktion hat genau EINEN eigenen Effekt (kein Effekt doppelt).
+## Ereignis -> [Effekt, Größe in Pixeln, Höhe über dem Punkt, Licht-Blitz]
+const FX_EV := {
+	# Hof
+	"hoe": ["fx_till", 22, -2, false], "plant": ["fx_sprout", 22, -6, false], "water": ["fx_water", 26, -4, false],
+	"fertilize": ["gp_bubbles", 26, -8, false], "harvest": ["gp_sparkle", 26, -8, false], "harvest_silver": ["ring", 26, -8, false],
+	"harvest_gold": ["gp_crown", 22, -16, true], "giant_hit": ["fx_toon", 30, -18, false], "giant": ["fx_giant", 64, -24, true],
+	"chop": ["hit", 22, -10, false], "stone_hit": ["fx_imp3", 24, -8, false], "tree_fall": ["fx_dust", 52, -12, false],
+	"stone_break": ["fx_rocks", 36, -4, false], "place": ["gp_smoke", 26, -6, false], "build_done": ["fx_charge", 56, -20, true],
+	"fruit": ["fx_juice", 20, -6, false], "bee_sting": ["fx_spoison", 26, -14, false], "honey": ["fx_honey", 26, -10, false],
+	"greenhouse": ["fx_bulb", 34, -30, true], "machine": ["fx_machine", 40, -16, true], "machine_use": ["fx_boom1", 28, -14, false],
+	# Tiere
+	"pet_love": ["gp_heart", 34, -14, false], "pet_care": ["fx_music2", 26, -14, false], "pet_animal": ["fx_music", 26, -14, false],
+	"tame_pet": ["fx_confuse", 24, -14, false], "adopt": ["constellation", 48, -14, true], "eggs": ["fx_simp6", 20, -4, false],
+	"milk": ["fx_milk", 22, -10, false], "feed": ["fx_imp2", 30, -6, false], "companion": ["snow", 40, -14, false],
+	"tamed": ["fx_absorb", 40, -16, true], "fusion": ["fx_sboom3", 48, -18, true], "hatch": ["fx_fw2", 40, -14, true],
+	# Belohnungen und Einkauf
+	"quest": ["fx_check", 28, -30, true], "story": ["anima", 40, -18, true], "board": ["fx_thumbs", 30, -22, false],
+	"sell": ["gp_coins", 34, -16, false], "fest": ["gp_firework", 52, -30, true], "achievement": ["fx_medal", 30, -34, true],
+	"album_new": ["fx_alert", 22, -34, false], "album_reward": ["fx_rankS", 28, -34, true], "gift": ["fx_fw6", 26, -18, false],
+	"upgrade": ["fx_magicup", 30, -30, true], "boots": ["fx_fw7", 34, -6, false], "buy": ["spark", 26, -14, false],
+	"armor": ["fx_defup", 30, -30, true], "loot_weapon": ["fx_attackup", 32, -30, true], "loot_gadget": ["fx_zap1", 40, -14, true],
+	"chest": ["fx_simp4", 40, -12, true], "guard_loot": ["fx_simp1", 44, -14, true], "wings": ["fx_wind", 40, -16, true],
+	"horse": ["fx_fw5", 40, -10, false], "level_up": ["gp_levelup", 0, -34, true], "daily": ["burst", 40, -24, true],
+	# Reisen und Orte
+	"enter_cave": ["fx_warp", 44, -12, true], "lift": ["fx_warp2", 44, -12, true], "coop_jump": ["fx_warp3", 44, -12, true],
+	"teleport": ["fx_fportal", 44, -12, true], "portal_make": ["portal", 56, -14, true], "portal_open": ["vortex", 64, -14, true],
+	"floor_clear": ["fx_zap3", 48, -14, true], "gruft_done": ["nebula", 64, -20, true], "fish_cast": ["fx_splash", 22, -4, false],
+	"fish_bite": ["fx_wave", 28, -4, false], "fish_catch": ["fx_geyser", 40, -14, false], "ice_crystal": ["fx_fw1", 26, -8, false],
+	"campfire": ["fx_flame", 26, -10, false], "meteor": ["fx_fboom", 64, -10, true],
+	# Kampf
+	"hit_crit": ["gp_crit", 0, 0, false], "kill": ["fx_sboom1", 34, -12, false], "boss_kill": ["fx_epic2", 96, -18, true],
+	"boss_intro": ["fx_skull", 48, -24, false], "prop_break": ["gp_kill", 30, -6, false], "hurt": ["fx_imp1", 26, -10, false],
+	"hurt_cold": ["gp_frostaura", 30, -12, false], "phoenix": ["fx_flame2", 0, 0, true], "hit_phys": ["gp_phys", 0, -10, false],
+}
+
+
+## Effekt zu einer Aktion abspielen (Größe aus der Tabelle, sc vergrößert/verkleinert)
+func fxe(ev: String, p: Vector2, sc: float = 1.0, col: Color = Color(1, 1, 1, 1)) -> void:
+	if vfx == null or not FX_EV.has(ev):
+		return
+	var d: Array = FX_EV[ev]
+	var kind: String = d[0]
+	var vd: Dictionary = vfx.DEFS[kind]
+	var cs: float = float(vd.get("cs", 100))
+	var size: float = float(d[1])
+	var k := sc if size <= 0.0 else size / cs * sc
+	if size <= 0.0:
+		k = sc * (0.6 if cs >= 100 else 1.0)
+	vfx.add(kind, p + Vector2(0.0, float(d[2]) * sc), col, k)
+	if bool(d[3]):
+		flash_light(p + Vector2(0, -14), 0.8)
 
 
 ## Belohnung aus Truhen und Fundstellen (tier 0 = Boden, 1 = Truhe, 2 = Mondtruhe).
@@ -5268,8 +5307,7 @@ func roll_treasure(tier: int, pos: Vector2, deep: bool) -> void:
 		if not _has_weapon(w) and wt <= max_tier:
 			unowned.append(w)
 	_ring(pos + Vector2(0.0, -6.0), Color(1.0, 0.9, 0.5, 0.9), 0.7, 3.0, 50.0)
-	vfx.add("bubbles", pos + Vector2(0.0, -8.0), Color(1.0, 0.9, 0.55), 0.9)
-	vfx.add("twinkle", pos + Vector2(0.0, -14.0), Color(1, 1, 0.9), 0.8)
+	fxe("chest", pos)
 	for k in 10:
 		_puff(pos + Vector2(0.0, -6.0), Color(1.0, 0.9, 0.5), Vector2.from_angle(randf() * TAU) * randf_range(20.0, 60.0), 0.7, 1.6, -2.0)
 	# Waffen sind selten: kleine Grundchance, die mit jeder leeren Truhe etwas steigt,
@@ -5310,7 +5348,6 @@ func roll_treasure(tier: int, pos: Vector2, deep: bool) -> void:
 			hero.owned.append(got)
 			_say("Rüstung gefunden: %s! (Inventar -> Held)" % hero.ARMOR[got][1])
 			play_jingle("victory")
-			_holy(pos)
 			return
 	if dun and randf() < 0.3:
 		var pk3: String = POTION_ORDER[randi() % 3]
@@ -5373,8 +5410,7 @@ func _enter_dungeon(sd: int = 0, forest: bool = false, sea: bool = false, space:
 	if not weapons.has(weapon):
 		weapon = "rost"
 	player = dungeon.spawn + Vector2(0.0, 22.0)
-	vfx.add("wheel", player + Vector2(0.0, -10.0), Color(0.7, 0.9, 1.0, 0.8), 0.9)
-	vfx.add("twinkle", player + Vector2(0.0, -20.0), Color(1, 1, 1, 1), 0.9)
+	fxe("enter_cave", player)
 	face = Vector2(0.0, -1.0)
 	parts.clear()
 	# Kamera bleibt über der Karte (kein schwarzer Rand jenseits des Gebiets)
@@ -5433,11 +5469,7 @@ func _pcam_update(delta: float) -> void:
 		cp = b.lerp(player, smoothstep(0.0, 1.0, (pt - 3.3) / 1.3))
 	if pt >= 1.4 and not bool(pcam["burst"]):
 		pcam["burst"] = true
-		vfx.add("explosion", b + Vector2(0.0, -6.0), Color(0.8, 0.5, 1.0, 1.0), 0.8)
-		vfx.add("eldenring", b + Vector2(0.0, -4.0), Color(0.8, 0.6, 1.0, 0.9), 1.0)
-		vfx.add("holy", b + Vector2(0.0, -26.0), Color(0.85, 0.7, 1.0, 1.0), 1.2)
-		vfx.add("wheel", b + Vector2(0.0, -4.0), Color(0.8, 0.5, 1.0, 0.8), 1.0, 0.8)
-		vfx.add("nebula", b + Vector2(0.0, -20.0), Color(0.8, 0.6, 1.0, 0.7), 1.1)
+		fxe("portal_open", b)
 		_ring(b, Color(0.8, 0.5, 1.0, 0.9), 0.8, 4.0, 80.0)
 		_play("hatch", -2.0, 0.8)
 		shake_t = 0.4
@@ -5466,8 +5498,7 @@ func _boss_banner(bname: String, title: String) -> void:
 			"t": 0.0, "col": Color(1.0, 0.36, 0.3), "boss": true}
 	_play("boom", -12.0, 0.7)
 	if dun:
-		vfx.add("eldenring", player + Vector2(0.0, -4.0), Color(1.0, 0.45, 0.4, 0.9), 1.3)
-		vfx.add("vortex", player + Vector2(0.0, -6.0), Color(1.0, 0.5, 0.4, 0.8), 1.0)
+		fxe("boss_intro", player)
 
 
 ## Nächstes Untergebiet einer Welt (Wald, Seeufer, Wüste, Friedhof, Tiefe, Raumstation)
@@ -5514,7 +5545,7 @@ func _go_floor(d: int) -> void:
 		deep_cp = d
 		coins += d * 10
 		_say("Kontrollpunkt Ebene %d! +%d Münzen - ab jetzt startest du hier per Goldportal" % [d, d * 10])
-		_holy(player)
+		fxe("lift", player)
 	_check_achievements()
 	_save_game()
 
@@ -5526,7 +5557,7 @@ func gruft_boss_drop(bname: String) -> void:
 	hp = mini(hp_max, hp + 6)
 	_float_text("Trophäe: Kraft +10 %")
 	_say("%s lässt eine Trophäe fallen! Kraft %d: +%d %% Schaden%s" % [bname, gruft_pow, gruft_pow * 10, ", weniger erlittener Schaden" if gruft_pow % 4 == 0 else ""])
-	_holy(player)
+	fxe("guard_loot", player)
 	gruft_loot(dungeon.sub)
 	if randf() < 0.25:
 		find_fantasy_egg()
@@ -5541,7 +5572,7 @@ func floor_cleared(d: int) -> void:
 			hp_max += 2
 			hp = hp_max
 			_say("Herzcontainer! Du hast jetzt %d Herzen" % (hp_max / 2))
-		_holy(player)
+		fxe("floor_clear", player)
 	_check_achievements()
 
 
@@ -5700,8 +5731,7 @@ func _check_achievements() -> void:
 			ach_done.append(id)
 			coins += int(a[5])
 			ach_pop.append({"id": id, "name": a[1], "desc": a[2], "reward": int(a[5]), "t": 0.0})
-			vfx.add("gp_crown", player + Vector2(0.0, -30.0), Color(1, 1, 1, 1), 1.0)
-			vfx.add("gp_firework", player + Vector2(-14.0, -36.0), Color(1, 1, 1, 1), 0.8)
+			fxe("achievement", player)
 			play_jingle("complete")
 
 
@@ -5820,7 +5850,7 @@ func _update_player(delta: float) -> void:
 				_puff(player + face * 11.0 + Vector2(randf_range(-6.0, 6.0), -10.0 + randf_range(-8.0, 4.0)), tgc,
 						Vector2(randf_range(-10.0, 10.0), randf_range(-24.0, -8.0)), 0.55, 1.5, -1.5)
 				if randf() < 0.3:
-					vfx.add("twinkle", player + face * 11.0 + Vector2(randf_range(-6.0, 6.0), -12.0 + randf_range(-6.0, 2.0)), tgc, 0.3)
+					_puff(player + face * 11.0 + Vector2(randf_range(-6.0, 6.0), -12.0 + randf_range(-6.0, 2.0)), tgc, Vector2(randf_range(-6, 6), -14), 0.5, 1.2, -1.0)
 	if act_anim != "":
 		act_t += delta
 		var dur: float = float(ANIM_FRAMES[act_anim]) / float(ANIM_FPS[act_anim])
@@ -6188,11 +6218,13 @@ func _gadget_tick(delta: float) -> void:
 				if role == "giessen":
 					watered[i] = true
 					_burst(_tile_center(i), "water")
+					fxe("water", _tile_center(i), 0.6)
 				elif role == "ernten":
 					_harvest(i, 1)
 				else:
 					_plant(i, _pick_seed())
 					_burst(_tile_center(i) + Vector2(0, 4), "dust")
+					fxe("plant", _tile_center(i), 0.6)
 				break
 
 
@@ -6218,6 +6250,7 @@ func _plant(i: int, key: String) -> void:
 	growth[i] = 0.0
 	watered[i] = false
 	_burst(_tile_center(i) + Vector2(0, 4), "dust")
+	fxe("plant", _tile_center(i))
 
 
 func _harvest(i: int, mult: int = 1) -> void:
@@ -6242,13 +6275,13 @@ func _harvest(i: int, mult: int = 1) -> void:
 		if qr < gold_c:
 			qual = "Gold"
 			mult += 2
-			vfx.add("gp_crown", c + Vector2(0, -14), Color(1, 1, 1, 1), 0.6)
+			fxe("harvest_gold", c)
 			_play("hatch", -6.0, 1.2)
 			_stat_add("gold_ernte", 1)
 		elif qr < gold_c + silver_c:
 			qual = "Silber"
 			mult += 1
-			_burst(c + Vector2(0, -6), "sparkle")
+			fxe("harvest_silver", c)
 		if fert.has(i):
 			mult += 1
 			fert.erase(i)
@@ -6259,8 +6292,7 @@ func _harvest(i: int, mult: int = 1) -> void:
 			_say("%s geerntet (+%d)" % [CROPS[key]["name"], mult])
 		_play("cz_harvest_pluck_01", -3.0, randf_range(0.95, 1.1))
 		_stat_add("ernte", mult)
-	_fx(c)
-	_burst(c + Vector2(0, -4), "sparkle")
+	fxe("harvest", c)
 	_burst(c + Vector2(0, 2), "clod")
 	if parts.size() < 330:
 		for q in 5:
@@ -6272,8 +6304,8 @@ func _harvest(i: int, mult: int = 1) -> void:
 	watered[i] = false
 
 
-func _fx(pos: Vector2) -> void:
-	fx.append({"pos": pos, "t": 0.0})
+func _fx(_pos: Vector2) -> void:
+	pass   # alte Glitzer-Kreuze entfernt: Effekte laufen über fxe()
 
 
 func _puff(pos: Vector2, col: Color, vel: Vector2, life: float, r0: float, grow: float) -> void:
@@ -6289,16 +6321,7 @@ func _burst_later(pos: Vector2, kind: String, d: float) -> void:
 
 
 func _burst(pos: Vector2, kind: String) -> void:
-	if vfx != null:
-		match kind:
-			"sparkle":
-				vfx.add("twinkle", pos + Vector2(0, -4), Color(1.0, 0.95, 0.7, 0.7), 0.22)
-			"water":
-				vfx.add("spark", pos, Color(0.45, 0.75, 1.0, 0.6), 0.22)
-			"chip", "stone":
-				vfx.add("hit", pos, Color(1.0, 0.95, 0.85, 0.7), 0.4)
-			"fall":
-				vfx.add("nebula", pos + Vector2(0, 10), Color(0.7, 0.9, 0.6, 0.45), 0.4)
+	# nur Partikel - Sprite-Effekte laufen über fxe(), damit keiner doppelt vorkommt
 	if parts.size() > 320:
 		return
 	var n := 8
@@ -6488,6 +6511,7 @@ func _hit_giant(i: int, tid: String) -> String:
 	var p := giant_pos(n)
 	_play("chop", -6.0, 0.8)
 	_burst(p + Vector2(0, -16), "chip")
+	fxe("giant_hit", p)
 	_burst(p + Vector2(0, -4), "clod")
 	shake_t = maxf(shake_t, 0.15)
 	if int(gd["hp"]) > 0:
@@ -6507,8 +6531,7 @@ func _hit_giant(i: int, tid: String) -> String:
 	_giant_index()
 	_say("Riesen-%s geerntet: +%d %s!" % [CROPS[key]["name"], amount, CROPS[key]["name"]])
 	_play("cz_harvest_pluck_01", -1.0, 0.8)
-	vfx.add("gp_crown", p + Vector2(0, -30), Color(1, 1, 1, 1), 0.8)
-	_burst(p + Vector2(0, -20), "sparkle")
+	fxe("giant", p)
 	_burst(p + Vector2(0, -10), "fall")
 	_ring(p + Vector2(0, -2), Color(1.0, 0.9, 0.5), 0.6, 4.0, 30.0)
 	return "axe"
@@ -6630,7 +6653,7 @@ func _sell_all() -> void:
 		total = int(roundf(float(total) * (1.0 + 0.08 * float(gad_lv("gluecksmuenze")))))
 		coins += total
 		_say("Alles verkauft: +%d Münzen%s" % [total, " (Glück!)" if lucky else ""])
-		vfx.add("gp_coins", player + Vector2(0.0, -16.0), Color(1, 1, 1, 1), 0.7)
+		fxe("sell", player)
 		_play("buy")
 		_stat_add("verkauft", total)
 	else:
@@ -6938,10 +6961,12 @@ func _remove_decor(n: int) -> void:
 	if kind == "tree1" or kind == "tree2" or kind == "apple" or kind == "pine" or kind == "ftree":
 		shake_t = 0.3
 		_burst(p + Vector2(0, -18), "fall")
+		fxe("tree_fall", p)
 		_burst(p + Vector2(0, -8), "chip")
 	elif kind == "boulder":
 		shake_t = 0.2
 		_burst(p + Vector2(0, -12), "stone")
+		fxe("stone_break", p)
 	for idx in _decor_tiles_of(kind, p):
 		var ii: int = idx
 		occ.erase(ii)
@@ -7017,7 +7042,6 @@ func _hit_decor(n: int, tool_id: String) -> String:
 			var plural := {"apfel": "Äpfel", "kirsche": "Kirschen", "birne": "Birnen", "pflaume": "Pflaumen", "orange": "Orangen"}
 			_say("%s gepflückt (+%d Obst)" % [str(plural.get(str(d.get("fruit", "")), "Früchte")), got])
 			_play("harvest", -6.0)
-			_fx(hp0 + Vector2(0, -16))
 			_stat_add("gesammelt", 1)
 			return "doing"
 		_say("Noch nicht reif - morgen wieder schauen (mit der Axt fällen)")
@@ -7042,10 +7066,12 @@ func _hit_decor(n: int, tool_id: String) -> String:
 	d["hp"] = int(d["hp"]) - dmg
 	if need == "axe":
 		_burst(hp0 + Vector2(0, -8), "chip")
+		fxe("chop", hp0)
 		if kind == "tree1" or kind == "tree2" or kind == "pine" or kind == "apple" or kind == "ftree":
 			_burst(hp0 + Vector2(0, -26), "leaf")
 	else:
 		_burst(hp0 + Vector2(0, -6), "stone")
+		fxe("stone_hit", hp0)
 	d["shake"] = 0.35
 	shaking.append(d)
 	_play("chop" if need == "axe" else "stone", -2.0, randf_range(0.9, 1.1))
@@ -7064,7 +7090,6 @@ func _hit_decor(n: int, tool_id: String) -> String:
 			var w: int = WOOD_DROP[kind]
 			wood += w
 			_say("+%d Holz" % w)
-		_fx(hp0 + Vector2(0, -10))
 		_queue_regrow(kind, hp0, int(d["v"]))
 		_remove_decor(n)
 		if kind == "tree1" or kind == "tree2" or kind == "pine" or kind == "apple" or kind == "ftree":
@@ -7115,6 +7140,7 @@ func _act_on(tx: int, ty: int) -> String:
 			_mark_worked(i)
 			_play("cz_hoe_till_01", -2.0, randf_range(0.92, 1.08))
 			_burst(_tile_center(i) + Vector2(0, 4), "dust")
+			fxe("hoe", _tile_center(i))
 			_burst(_tile_center(i) + Vector2(0, 2), "clod")
 			return "dig"
 		_say("Zum Pflügen brauchst du die Hacke (1)")
@@ -7152,6 +7178,7 @@ func _act_on(tx: int, ty: int) -> String:
 		water_left = 0.5
 		soak_t[i] = 0.0
 		_burst_later(_tile_center(i), "water", 0.25)
+		fxe("water", _tile_center(i))
 		return "water"
 	return ""
 
@@ -7450,6 +7477,7 @@ func _fish_update(delta: float) -> void:
 		_say("Ein Fisch beißt! E drücken, wenn der Zeiger im grünen Bereich ist!")
 		_play("harvest", -4.0, 1.4)
 		_burst(Vector2(fish_tile.x * T + 8.0, fish_tile.y * T + 8.0), "water")
+		fxe("fish_cast", Vector2(fish_tile.x * T + 8.0, fish_tile.y * T + 8.0))
 	elif fish_state == 2 and fish_t <= 0.0:
 		fish_state = 0
 		_say("Der Fisch ist entwischt...")
@@ -7503,7 +7531,7 @@ func _fish_reel() -> void:
 		whirl_day = day
 		play_jingle("strange")
 		_say("Ein leuchtender Zombiefisch! Er reißt einen Strudel ins Wasser - tauch hinein!")
-		vfx.add("eldenring", whirl_pos, Color(0.4, 1.0, 0.8, 0.9), 0.6)
+		fxe("fish_bite", whirl_pos)
 		shake_t = 0.4
 		_stat_add("gefangen", 1)
 		return
@@ -7532,12 +7560,11 @@ func _fish_reel() -> void:
 			_ring(player + Vector2(0.0, -10.0), ItemsScript.RAR_COL[int(fd[1])], 0.8, 3.0, 50.0)
 		if first:
 			_fish_album_reward(fish_log.size())
-		vfx.add("gp_bubbles", Vector2(fish_tile.x * T + 8.0, fish_tile.y * T + 4.0), Color(1, 1, 1, 1), 0.6)
+		fxe("fish_catch", Vector2(fish_tile.x * T + 8.0, fish_tile.y * T + 8.0))
 		_stat_add("gefangen", 1)
 		if key == "goldfisch":
 			_stat_add("gold", 1)
 		_check_achievements()
-	_fx(Vector2(fish_tile.x * T + 8.0, fish_tile.y * T + 8.0))
 	_burst(Vector2(fish_tile.x * T + 8.0, fish_tile.y * T + 8.0), "water")
 
 
@@ -7558,7 +7585,7 @@ func _fish_album_reward(n: int) -> void:
 		_:
 			return
 	play_jingle("victory")
-	_holy(player)
+	fxe("album_reward", player)
 
 
 ## Fisch-Album: Einträge fürs Buch
@@ -7700,7 +7727,7 @@ func buy_ghplus() -> void:
 	wood -= 30
 	stone -= 30
 	gh_upgrade()
-	_holy(town.foot("glass"))
+	fxe("greenhouse", town.foot("glass"))
 	_say("Gewächshaus ausgebaut: jetzt 6 Beete!")
 
 
@@ -7733,6 +7760,7 @@ func gh_tap() -> void:
 					watered[i] = true
 					n += 1
 					_burst(_tile_center(i), "water")
+					fxe("water", _tile_center(i), 0.6)
 	gh_tap_day = day
 	_play("water", -4.0)
 	_say("Gießanlage an: %d Beete bewässert" % n if n > 0 else "Gießanlage an - aber nichts zu gießen")
@@ -7972,7 +8000,7 @@ func teleport_home() -> void:
 	cam.position = player
 	cam.reset_smoothing()
 	_play("powerup", -4.0, 1.4)
-	_holy(player)
+	fxe("teleport", player)
 	_say("Zu Hause am Portalstein")
 
 
@@ -8444,7 +8472,7 @@ func _pet_interact(pet: Dictionary) -> void:
 	if after > before:
 		_say("%s hat jetzt %d Herzen! Arbeitet schneller" % [pet["pname"], after])
 		play_jingle("complete")
-		_holy(pet["pos"])
+		fxe("pet_love", pet["pos"])
 		if after >= 5:
 			_stat_add("bestfriend", 1)
 
@@ -8504,8 +8532,7 @@ func _spawn_fantasy_pet(pos: Vector2, v: int) -> void:
 	_add_pet(type, pos)
 	_say("Ein %s ist geschlüpft! (%s) - ein seltenes Fantasy-Pet!" % [fp[1], fp[3]])
 	play_jingle("victory")
-	vfx.add("gp_firework", pos + Vector2(0, -12), Color(1, 1, 1, 1), 0.8)
-	_holy(pos)
+	fxe("hatch", pos)
 	_play("hatch")
 	_stat_add("fantasy", 1)
 
@@ -8576,6 +8603,7 @@ func _pet_act(pet: Dictionary) -> void:
 	if role == "giessen":
 		watered[i] = true
 		_burst(_tile_center(i), "water")
+		fxe("water", _tile_center(i), 0.6)
 		if str(pet.get("fantasy", "")) != "":
 			# Fantasy-Gießer: gießt auch Nachbarfelder (mult = Anzahl Felder)
 			var left := int(pet["mult"]) - 1
@@ -8583,6 +8611,7 @@ func _pet_act(pet: Dictionary) -> void:
 				if left > 0 and _pet_can_use("giessen", nb):
 					watered[nb] = true
 					_burst(_tile_center(nb), "water")
+					fxe("water", _tile_center(nb), 0.6)
 					left -= 1
 	elif role == "ernten":
 		_harvest(i, pet["mult"])
@@ -8593,6 +8622,7 @@ func _pet_act(pet: Dictionary) -> void:
 	elif role == "saeen":
 		_plant(i, _pick_seed())
 		_burst(_tile_center(i) + Vector2(0, 4), "dust")
+		fxe("hoe", _tile_center(i), 0.6)
 		if str(pet.get("fantasy", "")) != "":
 			var left2 := int(pet["mult"]) - 1
 			for nb2 in _neigh_tiles(i):
@@ -9860,6 +9890,31 @@ func _demo_step() -> void:
 			_demo_shot("b1_build")
 			print("BUILD fences=", town.user_fence.size(), " paths=", user_path.size(), " wood=", wood, " stone=", stone)
 			get_tree().quit()
+		return
+	if OS.get_environment("DEMO_FXEV") != "":
+		# alle Aktions-Effekte in Gruppen zu 20 (4 x 5 Raster), je zwei Aufnahmen
+		var evs: Array = FX_EV.keys()
+		if f == 2:
+			player = Vector2(43 * T + 8, 33 * T)
+			day_time = DAY_LENGTH * 0.35
+			cam.position = player
+			cam.reset_smoothing()
+			print("FXEV events ", evs.size())
+		elif f >= 10 and (f - 10) % 30 == 0:
+			var b: int = (f - 10) / 30
+			if b * 20 >= evs.size():
+				get_tree().quit()
+				return
+			for k in 20:
+				var ei := b * 20 + k
+				if ei >= evs.size():
+					break
+				fxe(str(evs[ei]), player + Vector2(-240.0 + float(k % 5) * 120.0, -80.0 + float(k / 5) * 60.0))
+			print("FXEV batch %d: %s" % [b, str(evs.slice(b * 20, mini(evs.size(), b * 20 + 20)))])
+		elif f >= 10 and (f - 10) % 30 == 7:
+			_demo_shot("fxev_%d_a" % ((f - 10) / 30))
+		elif f >= 10 and (f - 10) % 30 == 15:
+			_demo_shot("fxev_%d_b" % ((f - 10) / 30))
 		return
 	if OS.get_environment("DEMO_FORGE") != "":
 		if f > 176 and f < 285:
@@ -14734,7 +14789,7 @@ func _weapon_idle_fx(hand: Vector2, ang: float, sc: float) -> void:
 			_puff(p, Color(0.35, 0.2, 0.75, 0.75), Vector2(randf_range(-8, 8), randf_range(-12, 4)), 0.8, 2.0, 2.0)
 		"sternen", "mond":
 			if randf() < 0.5:
-				vfx.add("twinkle", p, Color(wc.r, wc.g, wc.b, 0.85), 0.16)
+				parts.append({"p": p, "v": Vector2(randf_range(-6, 6), randf_range(-14, -4)), "t": 0.0, "life": 0.7, "col": Color(wc.r, wc.g, wc.b, 0.85), "g": 0.0, "s": 1.0, "shape": 0, "grow": 0.0})
 			else:
 				parts.append({"p": p, "v": Vector2(randf_range(-8, 8), randf_range(-12, 0)), "t": 0.0, "life": 0.8, "col": Color(1, 1, 1), "g": 0.0, "s": 1.0, "shape": 0, "grow": 0.0})
 		_:
@@ -14777,14 +14832,10 @@ func _weapon_fx(tip: Vector2, wc: Color, wg: float) -> void:
 			_puff(tip, Color(0.4, 1.0, 0.5, 0.85), Vector2(randf_range(-20, 20), randf_range(-30, 5)), 0.6, 1.6, -1.0)
 		"mond":
 			_puff(tip, Color(0.95, 0.97, 1.0, 0.9), Vector2(randf_range(-15, 15), randf_range(-15, 15)), 0.5, 1.4, -1.2)
-			if randf() < 0.3:
-				vfx.add("twinkle", tip, Color(1, 1, 1, 0.8), 0.2)
 		"schatten":
 			_puff(tip, Color(0.45, 0.3, 0.9, 0.85), Vector2(randf_range(-15, 15), randf_range(-10, 10)), 0.7, 2.4, 1.5)
 		"sternen":
 			_puff(tip, Color(0.6, 1.0, 0.95, 0.95), Vector2(randf_range(-25, 25), randf_range(-25, 25)), 0.5, 1.4, -1.0)
-			if randf() < 0.4:
-				vfx.add("twinkle", tip, Color(0.7, 1.0, 1.0, 0.9), 0.25)
 		"hammer":
 			_puff(tip, Color(0.75, 0.62, 0.45, 0.7), Vector2(randf_range(-20, 20), randf_range(-15, 0)), 0.4, 2.0, -0.5)
 		_:
@@ -15639,7 +15690,7 @@ func end_gruft(result: String, c: int, gm: int, kills: int, floor_n: int, run_t:
 			_award_weapon(str(cand[randi() % cand.size()]))
 		else:
 			play_jingle("victory")
-		_holy(player)
+		fxe("gruft_done", player)
 	_check_achievements()
 	_save_game()
 
@@ -15877,14 +15928,14 @@ func hive_take(k: int) -> void:
 		_say("Autsch! Die Bienen stechen - mit Imkeranzug (Bruno) wäre das nicht passiert. +%d Honig" % n)
 		shake_t = 0.25
 		_play("robohit", -6.0, 1.5)
-		vfx.add("gp_poison", player + Vector2(0, -12), Color(1, 1, 0.6, 1), 0.5)
+		fxe("bee_sting", player)
 	else:
 		if _imker():
 			n += 1
 		_say("+%d Honig geerntet%s" % [n, " - der Imkeranzug schützt dich" if _imker() else ""])
 		_play("harvest", -4.0, 1.2)
 	forage["honig"] = int(forage.get("honig", 0)) + n
-	_burst(p + Vector2(0, -12), "sparkle")
+	fxe("honey", p)
 	_stat_add("honig", n)
 
 
@@ -16007,7 +16058,7 @@ func fest_show() -> void:
 	coins += prize
 	_say("Erntefest: deine %d %s holen %s! +%d Münzen" % [int(harvest_inv[best]), CROPS[best]["name"], medal, prize])
 	play_jingle("victory")
-	vfx.add("gp_firework", board_pos() + Vector2(0, -30), Color(1, 1, 1, 1), 0.9)
+	fxe("fest", board_pos())
 	_stat_add("erntefest", 1)
 const SCARE_R := 6
 var TEX_SCARE: Texture2D = null
@@ -16173,7 +16224,7 @@ func feed_pen(k: int) -> void:
 	pen["fed"] = true
 	_say("%s gefüttert - morgen früh gibt es %s" % [pinf["name"], forage_name(str(pinf["prod"]))])
 	_play("cz_gift_love", -6.0)
-	_burst(town.pen_gate(k) + Vector2(0, -24), "sparkle")
+	fxe("feed", town.pen_gate(k))
 
 
 # ------------------------------------------------------------------ Bestellbrett
@@ -16252,7 +16303,7 @@ func board_deliver() -> void:
 		_say("%d Bestellung%s geliefert: +%d Münzen" % [done, "" if done == 1 else "en", pay])
 		_play("cz_coins_collect", -4.0)
 		_float_text("+%d Münzen" % pay)
-		vfx.add("gp_coins", board_pos() + Vector2(0, -20), Color(1, 1, 1, 1), 0.7)
+		fxe("board", board_pos())
 		_stat_add("bestellungen", done)
 	else:
 		var open := 0
@@ -16323,7 +16374,7 @@ func fertilize() -> void:
 	_mark_worked(i)
 	_play("plant", -6.0, 0.8)
 	_burst(_tile_center(i) + Vector2(0, 2), "dust")
-	vfx.add("gp_nature", _tile_center(i), Color(1, 1, 1, 0.9), 0.5)
+	fxe("fertilize", _tile_center(i))
 	_say("Gedüngt! Wächst schneller und bringt mehr Ernte (%d Dünger übrig)" % duenger)
 
 
@@ -16453,11 +16504,13 @@ func _place_mouse(event: InputEventMouseButton) -> void:
 			wood += 1
 			_play("chop", -6.0, 1.2)
 			_burst(Vector2(tp.x * T + 8, tp.y * T + 8), "dust")
+			fxe("place", Vector2(tp.x * T + 8, tp.y * T + 8))
 		elif user_path.has(tp.y * W + tp.x):
 			_set_user_path(tp, false)
 			stone += 1
 			_play("stone", -6.0, 1.2)
 			_burst(Vector2(tp.x * T + 8, tp.y * T + 8), "dust")
+			fxe("place", Vector2(tp.x * T + 8, tp.y * T + 8))
 		return
 	if place_mode == "hive" or place_mode == "sprink":
 		if event.button_index != MOUSE_BUTTON_LEFT:
@@ -16487,7 +16540,7 @@ func _place_mouse(event: InputEventMouseButton) -> void:
 		_clear_area(Rect2i(tp, Vector2i(1, 1)))
 		solid[tp.y * W + tp.x] = true
 		_play("chop", -4.0, 1.1)
-		_holy(Vector2(tp.x * T + 8, tp.y * T))
+		fxe("build_done", Vector2(tp.x * T + 8, tp.y * T))
 		return
 	if place_mode == "orchard":
 		if event.button_index != MOUSE_BUTTON_LEFT:
@@ -16514,6 +16567,7 @@ func _place_mouse(event: InputEventMouseButton) -> void:
 		solid[tp.y * W + tp.x] = true
 		_play("plant", -4.0)
 		_burst(_orch_pos(tp), "dust")
+		fxe("plant", _orch_pos(tp))
 		_say("%sbaum gepflanzt! In %d Tagen ist er groß." % [FRUITS[fk][0], ORCH_DAYS])
 		return
 	if place_mode == "scare":
@@ -16534,7 +16588,7 @@ func _place_mouse(event: InputEventMouseButton) -> void:
 		scares.append(tp)
 		solid[tp.y * W + tp.x] = true
 		_play("chop", -4.0, 0.9)
-		_holy(Vector2(tp.x * T + 8, tp.y * T))
+		fxe("build_done", Vector2(tp.x * T + 8, tp.y * T))
 		_say("Vogelscheuche steht! Felder im Umkreis wachsen 20 % schneller.")
 		return
 	if place_mode.begins_with("pen:"):
@@ -16554,7 +16608,7 @@ func _place_mouse(event: InputEventMouseButton) -> void:
 		wood -= int(pinf2["wood"])
 		_clear_area(Rect2i(tp, town.PEN_SIZE))
 		town.add_pen(kind, tp)
-		_holy(Vector2((tp.x + 3.5) * T, (tp.y + 2.5) * T))
+		fxe("build_done", Vector2((tp.x + 3.5) * T, (tp.y + 2.5) * T))
 		_play("cz_cow_moo" if kind == "cow" else "cz_gift_love", -4.0)
 		_say("%s gebaut! Mit E am Gehege füttern (3 Feldfrüchte), am Morgen gibt es den Ertrag." % pinf2["name"])
 		_stat_add("gebaut", 1)
@@ -16575,6 +16629,7 @@ func _place_mouse(event: InputEventMouseButton) -> void:
 		_set_user_path(tp, true)
 		_play("stone", -6.0, 1.3)
 		_burst(Vector2(tp.x * T + 8, tp.y * T + 10), "dust")
+		fxe("place", Vector2(tp.x * T + 8, tp.y * T + 10))
 		return
 	if place_mode == "fence":
 		if event.button_index != MOUSE_BUTTON_LEFT:
@@ -16632,8 +16687,7 @@ func _place_mouse(event: InputEventMouseButton) -> void:
 		build_pick(0)
 	else:
 		place_mode = ""
-	_holy(town.foot(id))
-	_fx(town.foot(id) + Vector2(0, -20))
+	fxe("build_done", town.foot(id))
 	_play("stone", -2.0, 0.8)
 	_say("%s steht! Schön geworden." % town.BUILD_INFO[id]["name"])
 
@@ -16895,7 +16949,7 @@ func coop_goto(id: int) -> void:
 			_unstick()
 	cam.position = player
 	cam.reset_smoothing()
-	vfx.add("wheel", player + Vector2(0.0, -10.0), Color(1.0, 0.85, 0.5, 0.8), 0.8)
+	fxe("coop_jump", player)
 	_play("powerup", -8.0, 1.3)
 	_say("Bei %s angekommen" % nm)
 
@@ -16950,6 +17004,7 @@ func coop_set_tile(i: int, st: int, crop: String, gr: float, wat: bool) -> void:
 	if was != st:
 		var p := Vector2((i % W) * 16 + 8, int(i / W) * 16 + 8)
 		_burst(p, "dust")
+		fxe("hoe", p, 0.6)
 
 
 func coop_add_decor(k: String, p: Vector2, v: int) -> void:

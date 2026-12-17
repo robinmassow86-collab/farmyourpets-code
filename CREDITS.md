@@ -92,3 +92,9 @@ Cozy Farm UI Sounds Lite (Menü-, Klick-, Ernte-, Auftragsklänge; CC0, u. a. Ke
 - Aufwertsteine, Schutzrune, Glücksstein und Sockel-Edelsteine: **48 Free Minerals Pixel Art Icons Pack** (craftpix.net).
 - Beute-Drachen (8 Drachen mit Flügelschlag, 16x16): **Basic Asset Pack** - Basic Dragon Animations.
 - Flügel, Leuchten der aufgewerteten Waffen und Drachenei: selbst gezeichnet (Code bzw. aus dem Ei-Symbol umgefärbt).
+
+## Effekte je Aktion (v1.7.12)
+- Jede Aktion hat ihren eigenen Effekt (main.FX_EV / fxe), erzeugt mit `tools/make_fx2.py` aus:
+  **Super Pixel Effects Gigapack (Free)** - Pixel Frog / unTied Games (Rauch, Spritzer, Funken, Symbole, Warp, Explosionen, Blitze, Feuer),
+  **Pixel Magic Effects** - Foozle (Wassersäule, Welle, Wind, Portal, Felsen, Erdstacheln, Explosion),
+  **Pixel Art VFX Impacts (Free)** - Frostwindz (Schlag- und Sterneffekte).

@@ -849,7 +849,6 @@ func interact(from_hold: bool = false) -> void:
 			msg2 += " und ein Juwel!"
 		g._say(msg2)
 		g._stat_add("steine", 1)
-	g._fx(p + Vector2(0, -10))
 	_take(ob)
 
 
@@ -883,8 +882,7 @@ func _open_chest(ob: Dictionary) -> void:
 		parts.append("Juwelen")
 	g._say("Schatztruhe: " + ", ".join(parts))
 	g._play("chest", -2.0)
-	g._holy(p)
-	g._burst(p + Vector2(0, -10), "sparkle")
+	g.fxe("chest", p)
 	g._stat_add("wildtruhen", 1)
 	_take(ob)
 
@@ -898,7 +896,7 @@ func _fire_menu(f: Dictionary) -> void:
 		fires[key] = {"lit": true, "portal": false, "name": fire_name(f["rx"], f["ry"]), "t": [f["t"].x, f["t"].y]}
 		g._say("Lagerfeuer entzündet: %s. Die Truhe hier ist mit deiner Haustruhe verbunden." % fire_name(f["rx"], f["ry"]))
 		g._play("powerup", -8.0, 1.3)
-		g._burst(f["p"] + Vector2(0, -10), "sparkle")
+		g.fxe("campfire", f["p"])
 		g._ring(f["p"], Color(1.0, 0.7, 0.3), 0.6, 4.0, 40.0)
 		g._stat_add("lagerfeuer", 1)
 		return
@@ -937,7 +935,7 @@ func dlg_action(opt: Dictionary) -> void:
 			fires[key]["portal"] = true
 			g._say("Portal erschaffen! %s ist jetzt mit dem Portalstein am Haus verbunden." % str(fires[key]["name"]))
 			g._play("powerup", -2.0, 0.8)
-			g._holy(g.player)
+			g.fxe("portal_make", g.player)
 			flash = 1.0
 		"home":
 			g.teleport_home()
@@ -973,7 +971,7 @@ func teleport_to(key: String) -> void:
 	g.cam.reset_smoothing()
 	flash = 1.0
 	g._play("powerup", -4.0, 1.4)
-	g._holy(g.player)
+	g.fxe("teleport", g.player)
 	g._say("Willkommen zurück am %s" % str(st["name"]))
 
 
@@ -1768,11 +1766,11 @@ func _hit_mob(m: Dictionary, dmg: float, by_peer: int = 0, from: Vector2 = Vecto
 		m["p"] = p + kb
 	pops.append({"p": p + Vector2(0, -24), "text": str(int(roundf(dmg))), "t": 0.0, "col": Color(1, 0.9, 0.6)})
 	g._burst(p + Vector2(0, -8), "dust")
-	g.vfx.add("gp_phys", p + Vector2(0, -10), Color(1, 1, 1, 1), 0.4)
+	g.fxe("hit_phys", p, 0.5)
 	if float(m["hp"]) <= 0.0:
 		if by_peer != 0:
 			m["st"] = "dead"
-			g._burst(p + Vector2(0, -8), "sparkle")
+			g.fxe("kill", p, 0.7)
 			if bool(m["boss"]) and m.has("nest"):
 				nests_done[str(m["nest"])] = true
 			Coop.send_reward(by_peer, [str(m["kind"]), bool(m["boss"]), bool(m["elite"]), bool(m["peace"]), p.x, p.y, float(m["maxhp"]), str(m["name"]), str(m.get("nest", ""))])
@@ -1862,7 +1860,7 @@ func _kill(m: Dictionary) -> void:
 	m["st"] = "dead"
 	var p: Vector2 = m["p"]
 	var kind: String = m["kind"]
-	g._burst(p + Vector2(0, -8), "sparkle")
+	g.fxe("kill", p, 0.7)
 	if bool(m["peace"]):
 		var meat: int = int(MEAT.get(kind, 1))
 		g.forage["fleisch"] = int(g.forage.get("fleisch", 0)) + meat
@@ -1907,7 +1905,7 @@ func _kill(m: Dictionary) -> void:
 		msg += ", Portal-Schriftrolle"
 		nests_done[str(m["nest"])] = true
 		g._say("%s besiegt! %s" % [str(m["name"]), msg])
-		g._holy(p)
+		g.fxe("boss_kill", p)
 		g.play_jingle("victory")
 		g._stat_add("wildbosse", 1)
 	elif cbonus > 0:
@@ -2031,6 +2029,7 @@ func place(t: Vector2i) -> void:
 	blocks[key] = bk
 	g._play("stone" if int(b[3]) > 0 else "chop", -6.0, 1.3)
 	g._burst(ORIGIN + Vector2(t.x * T + 8, t.y * T + 10), "dust")
+	g.fxe("place", ORIGIN + Vector2(t.x * T + 8, t.y * T + 10))
 	g._stat_add("bloecke", 1)
 
 
@@ -2047,6 +2046,7 @@ func remove_block(t: Vector2i) -> void:
 			bk.erase(layer)
 			g._play("chop", -8.0, 0.9)
 			g._burst(ORIGIN + Vector2(t.x * T + 8, t.y * T + 8), "chip")
+			g.fxe("stone_hit", ORIGIN + Vector2(t.x * T + 8, t.y * T + 8))
 			break
 	if bk.is_empty():
 		blocks.erase(key)
@@ -2312,7 +2312,7 @@ func _bio_interact(ob: Dictionary, k: String, p: Vector2, tid: String) -> bool:
 			if randf() < 0.35:
 				g.forage["juwel"] = int(g.forage["juwel"]) + 1
 				g._say("Im Eiskristall steckt ein Juwel!")
-				g._burst(p + Vector2(0, -8), "sparkle")
+				g.fxe("ice_crystal", p)
 			else:
 				g.stone += 2
 				g._say("+2 Stein (gefrorener Kristall)")
@@ -2374,7 +2374,6 @@ func _bio_interact(ob: Dictionary, k: String, p: Vector2, tid: String) -> bool:
 			else:
 				g._say("+2 Pilze (sie leuchten noch ein bisschen)")
 			g._play("harvest", -6.0, 1.4)
-			g._burst(p + Vector2(0, -6), "sparkle")
 			g.act_anim = "doing"
 			g.act_t = 0.0
 			_take(ob)
@@ -2389,7 +2388,7 @@ func _bio_interact(ob: Dictionary, k: String, p: Vector2, tid: String) -> bool:
 			g.act_anim = "axe"
 			g.act_t = 0.0
 			g._play("chop", -3.0, 0.75)
-			g._burst(p + Vector2(0, -20), "sparkle")
+			g.fxe("chop", p)
 			if int(ob["hp"]) > 0:
 				return true
 			var n := 3 + randi() % 3
@@ -2404,7 +2403,6 @@ func _bio_interact(ob: Dictionary, k: String, p: Vector2, tid: String) -> bool:
 				msg += " und ein Trüffel!"
 			g._say(msg)
 			g.shake_t = 0.2
-			g._fx(p + Vector2(0, -16))
 			_take(ob)
 			return true
 	return false

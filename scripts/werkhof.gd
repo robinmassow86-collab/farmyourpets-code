@@ -212,7 +212,7 @@ func interact(id: String) -> void:
 	if ok:
 		st["t"] = float(m["time"])
 		g._play("stone", -8.0, 1.6)
-		g.vfx.add("bubbles", p + Vector2(0, -14), Color(0.6, 1.0, 0.9), 0.6)
+		g.fxe("machine_use", p)
 	else:
 		g._play("nope", -8.0)
 

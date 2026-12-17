@@ -197,8 +197,7 @@ func roll(e: Dictionary, boss_name: String = "") -> bool:
 		g._say("%s wurde gezähmt! Fähigkeit: %s. Es wohnt jetzt im Monsterhof auf deinem Hof." % [nm, PERKS[pk][0]])
 	g._play("cz_gift_love", 0.0, 0.9)
 	g._play("powerup", -6.0, 1.2)
-	g.vfx.add("gp_crown", pos + Vector2(0, -24), Color(1, 1, 1, 1), 0.7)
-	g._burst(pos + Vector2(0, -10), "sparkle")
+	g.fxe("tamed", pos)
 	g._ring(pos + Vector2(0, -6), Color(1.0, 0.6, 0.8), 0.7, 4.0, 34.0)
 	g.dungeon.pops.append({"p": pos + Vector2(0.0, -40.0), "text": "Gezähmt!", "t": 0.0, "col": Color(1.0, 0.6, 0.85)})
 	g._stat_add("gezaehmt_monster", 1)
@@ -244,7 +243,6 @@ func update(delta: float) -> void:
 			heal_t = 0.0
 			if g.hp < g.hp_max:
 				g.heal(1)
-				g._burst(g.player + Vector2(0, -16), "sparkle")
 				joy = 1.0
 	if g.dun and (ult("kaempfer") or ult("licht")):
 		ult_t -= delta
