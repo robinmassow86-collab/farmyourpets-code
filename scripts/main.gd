@@ -266,7 +266,7 @@ const WALK_SPEED := 78.0
 const RUN_SPEED := 118.0
 const DAY_LENGTH := 120.0  # interne Tageslänge; echte Dauer über day_speed
 const DAY_MINUTES := [2, 5, 8, 12]
-const MENU_ORDER := [0, 1, 2, 11, 13, 3, 5, 10, 6, 7, 8, 14, 4, 12, 9]
+const MENU_ORDER := [0, 1, 2, 11, 13, 3, 16, 5, 10, 6, 7, 8, 14, 4, 12, 9]
 var day_len_i := 1
 const SEASON_DAYS := 10
 const SEASONS := ["Frühling", "Sommer", "Herbst", "Winter"]
@@ -688,7 +688,7 @@ var _duck_t := 0.0
 var _audio_chk := 3.0
 var blood_on := true
 var light_mat: ShaderMaterial
-var gfx_tilt := true          # Diorama-Unschärfe oben/unten (in den Einstellungen abschaltbar)
+var gfx_tilt := false         # Unschärfe oben/unten: entfernt
 var glow_mat: ShaderMaterial
 var post_mat: ShaderMaterial
 var vfx
@@ -711,6 +711,7 @@ const POTIONS := {
 }
 const POTION_ORDER := ["heil", "energie", "schutz"]
 static var skip_title := false
+static var open_coop := false    # vom Titelbild "Online-Koop": nach dem Laden gleich die Koop-Seite öffnen
 var title_open := false
 var title_sel := 0
 var title_confirm := false
@@ -1002,6 +1003,11 @@ func _ready() -> void:
 	_clear_area(Rect2i(DOCK_RECT.position.x - 1, DOCK_RECT.position.y - 3, DOCK_RECT.size.x + 2, 7))
 	pc.fix_strays()
 	_coop_cfg_load()
+	if open_coop and not title_open:
+		open_coop = false
+		menu_open = true
+		menu_page = "coop"
+		Coop.scan(true)
 
 	_gen_dig_spots()
 	if OS.get_cmdline_user_args().has("--smoke"):
@@ -1426,6 +1432,7 @@ func title_items() -> Array:
 		l.append(["back", "Zurück"])
 		return l
 	l.append(["play", "Spielen"])
+	l.append(["coop", "Online-Koop"])
 	l.append(["full", "Vollbild: %s" % ("an" if is_fullscreen() else "aus")])
 	l.append(["quit", "Beenden"])
 	return l
@@ -1447,7 +1454,8 @@ func _title_key(key: int) -> void:
 	elif key == KEY_E or key == KEY_ENTER or key == KEY_SPACE or key == KEY_KP_ENTER:
 		var id: String = items[clampi(title_sel, 0, items.size() - 1)][0]
 		match id:
-			"play":
+			"play", "coop":
+				open_coop = id == "coop"
 				title_page = "slots"
 				title_sel = 0
 				title_t = maxf(title_t, 1.5)
@@ -1458,6 +1466,7 @@ func _title_key(key: int) -> void:
 			"back":
 				title_page = "main"
 				title_sel = 0
+				open_coop = false
 				_play("menu", -6.0)
 			"full":
 				toggle_fullscreen()
@@ -1469,6 +1478,7 @@ func _title_key(key: int) -> void:
 		if title_page == "slots":
 			title_page = "main"
 			title_sel = 0
+			open_coop = false
 
 
 var slot_t := 0.0
@@ -1513,7 +1523,7 @@ func ui_hover(h: Dictionary) -> void:
 		return
 	var t: String = h["t"]
 	var i: int = h["i"]
-	if (t == "menu" or t == "row") and menu_sel != i:
+	if (t == "menu" or t == "row" or t == "cgrid") and menu_sel != i:
 		menu_sel = i
 		_play("select", -14.0, 1.2)
 
@@ -1531,6 +1541,8 @@ func ui_click(h: Dictionary) -> void:
 			if i < ips.size():
 				hud.coop_ip = str(ips[i])
 				Coop.join(str(ips[i]))
+		"coop_goto":
+			coop_goto(i)
 		"coop_name":
 			hud.coop_edit = "name"
 		"coop_ip":
@@ -1565,6 +1577,11 @@ func ui_click(h: Dictionary) -> void:
 		"menu", "row":
 			menu_sel = i
 			_menu_key(KEY_E)
+		"cgrid":
+			menu_sel = i
+			_play("select", -8.0)
+		"cookbtn":
+			_cook(menu_sel)
 		"close":
 			if menu_page == "look" or menu_page == "guide" or menu_page == "inventory" or menu_page == "cooking" \
 					or menu_page == "shop" or menu_page == "petcare" or menu_page == "map" or menu_page == "held" or menu_page == "vault":
@@ -2555,7 +2572,13 @@ func guide_list(cat: int) -> Array:
 				"Im selben WLAN erscheint der Hof von selbst, sonst die Adresse eingeben.",
 				"Jeder behält sein Geld, Inventar und seine Figur. Felder, Bäume, Bauten und Uhrzeit sind gemeinsam.",
 				"In der Wildnis kämpft ihr gegen dieselben Monster. Wer trifft, bekommt die Beute.",
+				"In Höhlen landet ihr in derselben Ebene, jeder Sieg gibt allen Beute.",
+				"Knopf \"Hin\" auf der Koop-Seite bringt dich direkt zum Mitspieler.",
 				"Nur der Gastgeber beendet mit Schlafen den Tag für alle."]},
+			{"t": "Monsterlager", "icon": "", "lines": ["In der Wildnis stehen Lager mit Pfahl und rotem Wimpel (Karte: roter Ring).",
+				"Dort wartet ein Rudel. Besiegte Monster wachsen nach wenigen Sekunden nach - ideal zum Farmen.",
+				"Viele Siege hintereinander ergeben eine Kette: mehr Erfahrung, alle 10 Siege Bonusmünzen.",
+				"Das Rudel hilft sich gegenseitig und lässt sich nicht weit vom Lager weglocken."]},
 		]
 	return out
 
@@ -2981,6 +3004,12 @@ func _menu_key(key: int) -> void:
 		if key == KEY_ESCAPE or key == KEY_BACKSPACE:
 			menu_open = false
 			_play("menu", -4.0)
+		elif menu_page == "cooking" and key in [KEY_W, KEY_UP, KEY_S, KEY_DOWN, KEY_A, KEY_LEFT, KEY_D, KEY_RIGHT]:
+			# Raster: A/D eins weiter, W/S eine Reihe
+			var cc: int = hud.COOK_COLS
+			var dd := {KEY_W: -cc, KEY_UP: -cc, KEY_S: cc, KEY_DOWN: cc, KEY_A: -1, KEY_LEFT: -1, KEY_D: 1, KEY_RIGHT: 1}[key] as int
+			menu_sel = clampi(menu_sel + dd, 0, rn - 1)
+			_play("select", -12.0)
 		elif key == KEY_W or key == KEY_UP:
 			menu_sel = (menu_sel + rn - 1) % rn
 		elif key == KEY_S or key == KEY_DOWN:
@@ -3606,7 +3635,7 @@ func _load_dict(d: Dictionary) -> void:
 		horse_pos = Vector2(float(hpa[0]), float(hpa[1]))
 	music_on = music_lv > 0
 	blood_on = bool(d.get("blood", true))
-	gfx_tilt = bool(d.get("tilt", true))
+	gfx_tilt = false
 	var fd: Dictionary = d.get("forage", {})
 	for k in fd.keys():
 		forage[k] = int(fd[k])
@@ -4316,7 +4345,7 @@ func _push_lights(src: Array, ctr: Vector2, scale: float = 1.0) -> void:
 
 
 func _post(bl: float, th: float, sa: float, co: float, gr: Color, st: Color, tl: float = 0.0, wm: Color = Color(1, 1, 1)) -> void:
-	post_mat.set_shader_parameter("tilt", tl if gfx_tilt else 0.0)
+	post_mat.set_shader_parameter("tilt", 0.0)
 	post_mat.set_shader_parameter("warm", Vector3(wm.r, wm.g, wm.b))
 	post_mat.set_shader_parameter("time_p", fmod(anim_t, 100.0))
 	post_mat.set_shader_parameter("bloom", bl)
@@ -5205,7 +5234,11 @@ func _enter_dungeon(sd: int = 0, forest: bool = false, sea: bool = false, space:
 	ret_dun_sub = 1
 	if forest and biome == "wood" and not gruft2d:
 		_stat_add("besuch_forest", 1)
-	dungeon.gen(sd if sd != 0 else randi(), forest, sea, 1, space, biome)
+	var sd2: int = sd if sd != 0 else randi()
+	dungeon.root_seed = sd2
+	if sd == 0 and coop_dun_tag == "":
+		coop_dun_tag = "x"
+	dungeon.gen(sd2, forest, sea, 1, space, biome)
 	area = "dungeon"
 	dun = true
 	if not forest:
@@ -5317,7 +5350,7 @@ func _boss_banner(bname: String, title: String) -> void:
 func _next_sub() -> void:
 	var m: String = dungeon.mode
 	var nb: String = dungeon.gruft_biome(dungeon.sub + 1) if gruft2d else dungeon.biome
-	dungeon.gen(randi(), m == "forest", m == "sea", 1, m == "space", nb, dungeon.sub + 1)
+	dungeon.gen(dungeon.level_seed(dungeon.sub + 1), m == "forest", m == "sea", 1, m == "space", nb, dungeon.sub + 1)
 	hp = mini(hp_max, hp + 4)
 	inv_t = 0.0
 	act_anim = ""
@@ -5333,7 +5366,7 @@ func _next_sub() -> void:
 
 func _go_floor(d: int) -> void:
 	d = clampi(d, 1, dungeon.MAX_DEPTH)
-	dungeon.gen(randi(), false, false, d)
+	dungeon.gen(dungeon.level_seed(d), false, false, d)
 	hp = mini(hp_max, hp + 4)
 	inv_t = 0.0
 	act_anim = ""
@@ -5535,6 +5568,7 @@ func _check_achievements() -> void:
 
 
 func _leave_dungeon() -> void:
+	coop_dun_tag = ""
 	var gold: int = dungeon.run_coins
 	var gems: int = dungeon.run_gems
 	banner = {}
@@ -7778,6 +7812,7 @@ func enter_wild_cave(kind: String, sd: int, dist: int, ret: Vector2) -> void:
 	var cd: Array = wildnis.CAVES[kind]
 	cave_from_wild = true
 	cave_ret = ret
+	coop_dun_tag = "wcave:%s" % kind
 	dungeon.force_theme = int(cd[1])
 	dungeon.force_foes = (cd[2] as Array).duplicate()
 	dungeon.loot_mult = 3.0 if kind == "legend" else (1.5 if kind != "normal" else 1.0)
@@ -8040,21 +8075,38 @@ func _start_trans(to: String) -> void:
 	_play("menu", -6.0)
 
 
+## Koop: Art des Gebiets (gleiche Art + gleicher Startwert = gemeinsame Höhle)
+var coop_dun_tag := ""
+
+
+## Betritt ein Mitspieler gerade dasselbe Gebiet, nehmen wir seinen Startwert
+var coop_force_seed := 0
+
+
+func _coop_seed(tag: String) -> int:
+	coop_dun_tag = tag
+	var sd: int = Coop.dun_seed_of(tag)
+	if coop_force_seed != 0:
+		sd = coop_force_seed
+		coop_force_seed = 0
+	return sd if sd != 0 else randi()
+
+
 func _set_area(a: String) -> void:
 	if a == "dungeon":
-		_enter_dungeon()
+		_enter_dungeon(_coop_seed("dungeon"))
 		return
 	if a == "forest":
-		_enter_dungeon(0, true)
+		_enter_dungeon(_coop_seed("forest"), true)
 		return
 	if a == "sea":
-		_enter_dungeon(0, false, true)
+		_enter_dungeon(_coop_seed("sea"), false, true)
 		return
 	if a == "shore" or a == "desert" or a == "graveyard":
-		_enter_dungeon(0, true, false, false, a)
+		_enter_dungeon(_coop_seed(a), true, false, false, a)
 		return
 	if a == "space":
-		_enter_dungeon(0, false, false, true)
+		_enter_dungeon(_coop_seed("space"), false, false, true)
 		return
 	if a == "descend":
 		if dungeon.mode != "cave":
@@ -9092,6 +9144,21 @@ func _demo_step() -> void:
 			hp_max = 200
 			hp = 200
 			print("HOST in wild, mobs ", wildnis.mobs.size())
+		elif f == 380 and OS.get_environment("COOP_DUN") != "":
+			_set_area("dungeon")
+			_go_floor(2)
+			hp_max = 400
+			hp = 400
+			print("HOST dun ", dungeon.inst_key(), " enemies ", dungeon.enemies.size())
+		elif f > 380 and f < 780 and f % 40 == 0 and OS.get_environment("COOP_DUN") != "":
+			hp = hp_max
+			var al := 0
+			for e in dungeon.enemies:
+				if e["st"] != "dead":
+					al += 1
+			print("HOST f%d master %s party %d alive %d kills %d coins %d" % [f, dungeon._master, dungeon._party.size(), al, dungeon.kills, coins])
+			if f == 600:
+				_demo_shot("co_hdun")
 		elif f == 760 and OS.get_environment("COOP_WILD") != "":
 			var hp0 := []
 			for mm in wildnis.mobs:
@@ -9101,10 +9168,10 @@ func _demo_step() -> void:
 		elif f == 520:
 			print("HOST players ", Coop.players.size(), " ", Coop.roster(), " tile5145 ", tiles[5145], " ", crop_type[5145])
 			_demo_shot("co_host")
-		elif f == 560 and OS.get_environment("COOP_WILD") == "":
+		elif f == 560 and OS.get_environment("COOP_WILD") == "" and OS.get_environment("COOP_DUN") == "":
 			menu_open = true
 			menu_page = "coop"
-		elif f == 575 and OS.get_environment("COOP_WILD") == "":
+		elif f == 575 and OS.get_environment("COOP_WILD") == "" and OS.get_environment("COOP_DUN") == "":
 			_demo_shot("co_menu")
 			get_tree().quit()
 		elif f == 800:
@@ -9153,11 +9220,38 @@ func _demo_step() -> void:
 				Coop.hit_remote(int(tg["owner"]), str(tg["id"]), 3.0, player)
 			if f == 480 or f == 630:
 				print("GUEST remote mobs ", rc, " wolf hp ", tg.get("hp", -1), " meat ", forage.get("fleisch", 0), " coins ", coins)
+		elif f == 440 and OS.get_environment("COOP_DUN") != "":
+			coop_goto(1)
+			hp_max = 400
+			hp = 400
+			print("GUEST dun ", dungeon.inst_key(), " enemies ", dungeon.enemies.size(), " dist to host ", player.distance_to(Vector2(float(Coop.players[1]["st"][0]), float(Coop.players[1]["st"][1]))))
+		elif f > 460 and f < 740 and OS.get_environment("COOP_DUN") != "":
+			hp = hp_max
+			if f % 6 == 0:
+				var best: Dictionary = {}
+				for e in dungeon.enemies:
+					if e["st"] != "dead" and not dungeon.KINDS[e["kind"]].has("peaceful") and not e["boss"]:
+						if best.is_empty() or (e["p"] as Vector2).distance_to(player) < (best["p"] as Vector2).distance_to(player):
+							best = e
+				if not best.is_empty():
+					player = (best["p"] as Vector2) + Vector2(-10, 0)
+					face = Vector2(1, 0)
+					dungeon._player_hit()
+			if f % 40 == 0:
+				var al2 := 0
+				for e in dungeon.enemies:
+					if e["st"] != "dead":
+						al2 += 1
+				print("GUEST f%d master %s party %d alive %d kills %d coins %d" % [f, dungeon._master, dungeon._party.size(), al2, dungeon.kills, coins])
+			if f == 560:
+				_demo_shot("co_gdun")
+		elif f == 740 and OS.get_environment("COOP_DUN") != "":
+			Coop.leave()
 		elif f == 650 and OS.get_environment("COOP_WILD") != "":
 			_demo_shot("co_gwild")
 		elif f == 700 and OS.get_environment("COOP_WILD") != "":
 			Coop.leave()
-		elif f == 600 and OS.get_environment("COOP_WILD") == "":
+		elif f == 600 and OS.get_environment("COOP_WILD") == "" and OS.get_environment("COOP_DUN") == "":
 			Coop.leave()
 		return
 	if OS.get_environment("DEMO_FUZZ") != "":
@@ -9814,6 +9908,64 @@ func _demo_step() -> void:
 			var js := JSON.stringify(wildnis.save())
 			wildnis.load_from(JSON.parse_string(js))
 			print("WSAVE ", wildnis.fires.size(), " ", wildnis.portal_list().size())
+			get_tree().quit()
+		return
+	if OS.get_environment("DEMO_WCAMP") != "":
+		if f == 2:
+			_place_wild_spots()
+			day_time = DAY_LENGTH * 0.35
+			wildnis.enter()
+			hp_max = 60
+			hp = 60
+			var best: Dictionary = {}
+			for ry in range(-2, 3):
+				for rx in range(-2, 3):
+					for c in wildnis.camps_in(rx, ry):
+						if best.is_empty() or Vector2(c["tile"]).length() < Vector2(best["tile"]).length():
+							best = c
+			_demo_bio = [best]
+			print("CAMP ", best.get("name", "-"), " n ", best.get("n", 0), " tile ", best.get("tile", Vector2i.ZERO))
+			player = (best["p"] as Vector2) + Vector2(0, 70)
+			cam.position = player
+			cam.reset_smoothing()
+		elif f == 30:
+			var cm := 0
+			for m in wildnis.mobs:
+				if m.has("camp"):
+					cm += 1
+			print("CAMP mobs spawned ", cm)
+			_demo_shot("wc1_camp")
+		elif f == 40 or f == 46 or f == 52:
+			hp = hp_max
+			for m in wildnis.mobs.duplicate():
+				if m.has("camp") and m["st"] != "dead":
+					wildnis._hit_mob(m, 999.0)
+					break
+		elif f == 60:
+			hp = hp_max
+			for m in wildnis.mobs.duplicate():
+				if m.has("camp") and m["st"] != "dead":
+					wildnis._hit_mob(m, 999.0)
+			var al := 0
+			for m in wildnis.mobs:
+				if m.has("camp") and m["st"] != "dead":
+					al += 1
+			print("CAMP after clear alive ", al, " chain ", wildnis.chain_n)
+			_demo_shot("wc2_chain")
+		elif f > 60 and f < 500:
+			hp = hp_max
+			if f == 499:
+				var al2 := 0
+				for m in wildnis.mobs:
+					if m.has("camp") and m["st"] != "dead":
+						al2 += 1
+				print("CAMP respawned ", al2)
+				_demo_shot("wc3_respawn")
+				menu_open = true
+				menu_page = "map"
+				hud.map_wild = true
+		elif f == 520:
+			_demo_shot("wc4_map")
 			get_tree().quit()
 		return
 	if OS.get_environment("DEMO_WMOB") != "":
@@ -14411,14 +14563,18 @@ func _draw_pet(pet: Dictionary) -> void:
 		draw_string(fnt, pos + Vector2(4.0 + zt * 4.0, -anchor.y + 2.0 - zt * 10.0), "z", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1, 1, 1, 0.8 * sin(zt * PI)))
 	# Sprechblase
 	var em: String = pet["emote"]
+	var name_vis: bool = not indoor and not pet_near().is_empty() and int(pet_near()["id"]) == int(pet["id"])
 	if em != "" and float(pet["joy"]) > 0.0:
 		var erow: Array = {"heart": [0, 24], "food": [6, 27], "smile": [9, 12], "gift": [7, 24]}.get(em, [0, 24])
 		var ef := int(float(pet["anim"]) * 6.0) % 3
-		draw_texture_rect_region(folk.emote_tex, Rect2(pos + Vector2(-7, -anchor.y - 18 + hop), Vector2(14, 14)),
+		# Steht das Namensschild da, schwebt die Sprechblase darüber
+		draw_texture_rect_region(folk.emote_tex, Rect2(pos + Vector2(-7, -anchor.y - (30.0 if name_vis else 18.0) + hop), Vector2(14, 14)),
 				Rect2((int(erow[1]) + ef) * 32, int(erow[0]) * 32, 32, 32))
 	# Name und Herzen, wenn man nah dran ist
-	if not indoor and not pet_near().is_empty() and int(pet_near()["id"]) == int(pet["id"]):
+	if name_vis:
 		var nm := str(pet["pname"])
+		var nw := fnt.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x + 8.0
+		draw_rect(Rect2(pos.x - nw * 0.5, pos.y - anchor.y - 13.0, nw, 11.0), Color(0.08, 0.05, 0.13, 0.6))
 		draw_string(fnt, pos + Vector2(-40, -anchor.y - 3), nm, HORIZONTAL_ALIGNMENT_CENTER, 80, 8, Color(0, 0, 0, 0.6))
 		draw_string(fnt, pos + Vector2(-40, -anchor.y - 4), nm, HORIZONTAL_ALIGNMENT_CENTER, 80, 8, Color(1, 1, 1, 0.95))
 		for k in 5:
@@ -15100,12 +15256,16 @@ func _start_gruft_2d() -> void:
 	var resume_ok: bool = gruft_cp > 0 and gruft_cp < 100 and gruft_seed != 0 and not Input.is_key_pressed(KEY_SHIFT)
 	if not resume_ok:
 		gruft_seed = randi() | 1
+		var cs: int = Coop.dun_seed_of("gruft")
+		if cs != 0:
+			gruft_seed = cs
 		gruft_cp = 0
 		gruft_cp_t = 0.0
 		gruft_cp_pow = 0
 	gruft_pow = gruft_cp_pow if resume_ok else 0
 	dungeon.gruft_plan(gruft_seed)
-	_enter_dungeon(randi(), true, false, false, dungeon.gruft_biome(1))
+	coop_dun_tag = "gruft"
+	_enter_dungeon(gruft_seed, true, false, false, dungeon.gruft_biome(1))
 	var resumed := false
 	if resume_ok:
 		resumed = true
@@ -16399,6 +16559,82 @@ func coop_player_name() -> String:
 	return str(Coop.my_name)
 
 
+## Zu einem Mitspieler gehen: gleiches Gebiet, anderes Gebiet draußen oder direkt in seine Höhlenebene
+func coop_goto(id: int) -> void:
+	if not Coop.players.has(id):
+		return
+	var st: Array = Coop.players[id]["st"]
+	if st.size() < 15:
+		return
+	var nm := str(Coop.players[id]["name"])
+	var tp := Vector2(float(st[0]), float(st[1]))
+	var ta := str(st[2])
+	if bool(st[3]):
+		_say("%s ist gerade in einem Haus - warte kurz, bis er wieder draußen ist" % nm)
+		_play("nope", -6.0)
+		return
+	if dun and not (ta == "dungeon" and str(st[11]) == dungeon.inst_key()):
+		_say("Verlasse erst die Höhle")
+		_play("nope", -6.0)
+		return
+	if indoor:
+		_say("Geh erst nach draußen")
+		_play("nope", -6.0)
+		return
+	menu_open = false
+	if riding:
+		_dismount()
+	if ta == "dungeon":
+		var tag := str(st[13])
+		var key := str(st[11]).split("|")
+		if not dun:
+			if tag.begins_with("wcave") or tag == "x" or tag == "" or key.size() < 5:
+				_say("%s ist in einer Höhle der Wildnis - nimm denselben Eingang" % nm)
+				_play("nope", -6.0)
+				return
+			if tag == "gruft":
+				_say("%s ist in der Uralten Gruft - starte die Gruft, dann seid ihr in derselben" % nm)
+				_play("nope", -6.0)
+				return
+			ret_area = area
+			ret_pos = player
+			coop_force_seed = int(st[12])
+			_set_area(tag)
+			# gleiche Tiefe wie der Mitspieler
+			if dungeon.mode == "cave" and int(key[3]) > 1:
+				_go_floor(int(key[3]))
+			elif dungeon.mode != "cave" and int(key[2]) > 1:
+				dungeon.sub = int(key[2]) - 1
+				_next_sub()
+		if dungeon.inst_key() != str(st[11]):
+			_say("Ihr seid nicht in derselben Ebene gelandet - folge %s über die Treppe" % nm)
+			return
+		player = tp + Vector2(12, 0)
+		if dungeon.blocked(player):
+			player = tp
+	else:
+		if not (ta in ["farm", "town", "wild"]):
+			_say("%s ist gerade %s - dort kann man nicht hinreisen" % [nm, {"stall": "im Stall", "glass": "im Gewächshaus"}.get(ta, "unterwegs")])
+			_play("nope", -6.0)
+			return
+		if area != ta:
+			if area == "wild":
+				wildnis.leave()
+			if ta == "wild":
+				_place_wild_spots()
+				wildnis.enter()
+			elif area != ta:
+				_set_area(ta)
+		player = tp + Vector2(12, 0)
+		if area != "wild":
+			_unstick()
+	cam.position = player
+	cam.reset_smoothing()
+	vfx.add("wheel", player + Vector2(0.0, -10.0), Color(1.0, 0.85, 0.5, 0.8), 0.8)
+	_play("powerup", -8.0, 1.3)
+	_say("Bei %s angekommen" % nm)
+
+
 ## Was andere von mir sehen: Ort, Bewegung, Aussehen, Name
 func coop_state() -> Array:
 	var anim := "idle"
@@ -16412,7 +16648,15 @@ func coop_state() -> Array:
 		f = mini(int(act_t * float(ANIM_FPS[anim])), frames - 1)
 	else:
 		f = int(player_anim_t * float(ANIM_FPS.get(anim, 8))) % frames
-	return [snappedf(player.x, 0.1), snappedf(player.y, 0.1), area, indoor, anim, f, face_left, hair, look, coop_player_name(), snappedf(jump_z(), 0.1)]
+	var dk := ""
+	var dl := ""
+	if dun:
+		dk = dungeon.inst_key()
+		dl = dungeon.area_name() if dungeon.mode != "cave" else dungeon.theme_name()
+		if dungeon.mode != "cave":
+			dl += " · %d" % dungeon.sub
+	return [snappedf(player.x, 0.1), snappedf(player.y, 0.1), area, indoor, anim, f, face_left, hair, look, coop_player_name(), snappedf(jump_z(), 0.1),
+			dk, dungeon.root_seed if dun else 0, coop_dun_tag if dun else "", snappedf(dungeon.lvl_t, 0.1) if dun else 0.0, dl, hp, hp_max]
 
 
 ## Uhrzeit und Tag kommen beim Gast vom Gastgeber

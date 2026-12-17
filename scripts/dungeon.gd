@@ -587,7 +587,37 @@ func portal_pos() -> Vector2:
 	return descend_pos if descend_pos != Vector2.ZERO else pending_portal
 
 
+## Koop: Startwert des Laufs (alle Ebenen leiten sich davon ab), Gegner-Nummern, Abgleich
+var root_seed := 0
+var _eid := 0
+var _mir_ok := false
+var _party: Array = []      # [[Peer, Position]] der Mitspieler in derselben Ebene
+var _master := true         # steuere ich die Gegner dieser Ebene?
+var _master_id := 0
+var lvl_t := 0.0            # Sekunden in dieser Ebene
+
+
+## Kennung der Ebene: Mitspieler mit gleicher Kennung spielen zusammen
+func inst_key() -> String:
+	return "%s|%s|%d|%d|%d" % [mode, biome, sub, depth, seed_v]
+
+
+## Startwert einer tieferen Ebene: für alle Mitspieler gleich
+func level_seed(n: int) -> int:
+	return absi(hash([root_seed, n])) | 1
+
+
 func gen(sd: int, forest: bool = false, sea: bool = false, floor_n: int = 1, space: bool = false, biome_p: String = "wood", sub_p: int = 1) -> void:
+	# Gleicher Startwert = gleiche Ebene (auch Gegner-Zufall), danach wieder echter Zufall
+	seed(sd)
+	_eid = 0
+	_mir_ok = false
+	lvl_t = 0.0
+	_gen_body(sd, forest, sea, floor_n, space, biome_p, sub_p)
+	randomize()
+
+
+func _gen_body(sd: int, forest: bool, sea: bool, floor_n: int, space: bool, biome_p: String, sub_p: int) -> void:
 	seed_v = sd
 	biome = biome_p if forest else "wood"
 	mode = "sea" if sea else ("forest" if forest else ("space" if space else "cave"))
@@ -1227,7 +1257,8 @@ func _spawn_enemy(kind: String, pos: Vector2, boss: bool) -> void:
 		mob_total += 1
 	enemies.append({"p": pos, "kind": kind, "hp": hp, "max": hp, "st": "idle", "ft": randf() * 2.0, "face": 1.0,
 			"cd": 0.0, "boss": boss, "sc": sc, "speed": spd, "kv": Vector2.ZERO, "hit": false, "flash": 0.0,
-			"dmg_add": int(dl) / 15, "elite": elite})
+			"dmg_add": int(dl) / 15, "elite": elite, "id": _eid})
+	_eid += 1
 
 
 func _spawn_boss(r: Rect2i, rng: RandomNumberGenerator) -> void:
@@ -1594,6 +1625,18 @@ func draw_spells() -> void:
 
 
 func update(delta: float) -> void:
+	lvl_t += delta
+	_party = Coop.dun_players()
+	# Wer zuerst in der Ebene war, steuert die Gegner (bei Gleichstand die kleinste Nummer)
+	var best_id := Coop.my_id()
+	var best_t := lvl_t
+	for rp in _party:
+		var pt := float(rp[2])
+		if pt > best_t + 2.0 or (absf(pt - best_t) <= 2.0 and int(rp[0]) < best_id):
+			best_id = int(rp[0])
+			best_t = pt
+	_master = best_id == Coop.my_id()
+	_master_id = 0 if _master else best_id
 	_update_spells(delta)
 	t += delta
 	if not boss_intro and mode == "forest" and is_final():
@@ -1659,14 +1702,21 @@ func update(delta: float) -> void:
 			_player_hit()
 	else:
 		hit_done = false
+	var mirror := not _master
 	for n in range(enemies.size() - 1, -1, -1):
 		var e: Dictionary = enemies[n]
-		_update_enemy(e, delta)
+		if mirror:
+			_mirror_enemy(e, delta)
+		else:
+			_update_enemy(e, delta)
 		if e["st"] == "dead" and float(e["ft"]) > 2.2:
 			enemies.remove_at(n)
-	_update_strikes(delta)
+	if not mirror:
+		_update_strikes(delta)
 	# Feuerbälle
 	for n in range(shots.size() - 1, -1, -1):
+		if mirror:
+			break
 		var sh: Dictionary = shots[n]
 		sh["t"] = float(sh["t"]) + delta
 		var shk: String = sh.get("k", "fire")
@@ -1677,6 +1727,11 @@ func update(delta: float) -> void:
 		var np: Vector2 = (sh["p"] as Vector2) + (sh["v"] as Vector2) * delta
 		sh["p"] = np
 		var hitp := np.distance_to(g.player + Vector2(0, -6)) < 8.0
+		for rp in _party:
+			if not hitp and np.distance_to((rp[1] as Vector2) + Vector2(0, -6)) < 8.0:
+				Coop.dun_hurt(int(rp[0]), int(sh["dmg"]), np)
+				booms.append({"p": np, "t": 0.0, "k": shk})
+				sh["t"] = 99.0
 		var tile_ok := is_floor(floori((np.x - ORIGIN.x) / T), floori((np.y + 6.0 - ORIGIN.y) / T))
 		if hitp or not tile_ok or float(sh["t"]) > 3.0:
 			if hitp:
@@ -1766,7 +1821,8 @@ func boss_skill() -> Array:
 ## Hüter: alle paar Sekunden eine angekündigte Attacke auf die Stelle des Helden (unter halber Kraft öfter und doppelt)
 func _boss_skill_tick(e: Dictionary, delta: float) -> void:
 	e["sk_t"] = float(e.get("sk_t", 3.5)) - delta
-	if float(e["sk_t"]) > 0.0 or (e["p"] as Vector2).distance_to(g.player) > 260.0:
+	var bt := _tgt(e["p"])
+	if float(e["sk_t"]) > 0.0 or (e["p"] as Vector2).distance_to(bt[0]) > 260.0:
 		return
 	var half := float(e["hp"]) < float(e["max"]) * 0.5
 	e["sk_t"] = randf_range(3.2, 4.5) if half else randf_range(5.0, 6.5)
@@ -1774,7 +1830,7 @@ func _boss_skill_tick(e: Dictionary, delta: float) -> void:
 	var dmg := 1 + int(e.get("dmg_add", 0)) + (1 if half else 0)
 	var n := 2 if half else 1
 	for k in n:
-		var at: Vector2 = g.player + (Vector2.ZERO if k == 0 else Vector2(randf_range(-40, 40), randf_range(-30, 30)))
+		var at: Vector2 = (bt[0] as Vector2) + (Vector2.ZERO if k == 0 else Vector2(randf_range(-40, 40), randf_range(-30, 30)))
 		strikes.append({"p": at, "t": 1.0 + 0.25 * k, "t0": 1.0 + 0.25 * k, "r": float(sk[2]), "k": str(sk[0]), "col": sk[1], "dmg": dmg})
 	if not bool(e.get("sk_said", false)):
 		e["sk_said"] = true
@@ -1794,6 +1850,9 @@ func _update_strikes(delta: float) -> void:
 		g._play("stone", -4.0, 0.6)
 		if g.player.distance_to(at) < float(sk["r"]):
 			g.hurt_player(int(sk["dmg"]), at)
+		for rp in _party:
+			if (rp[1] as Vector2).distance_to(at) < float(sk["r"]):
+				Coop.dun_hurt(int(rp[0]), int(sk["dmg"]), at)
 		strikes.remove_at(n)
 
 
@@ -1828,7 +1887,10 @@ func _update_enemy(e: Dictionary, delta: float) -> void:
 		_boss_skill_tick(e, delta)
 	var info: Dictionary = KINDS[e["kind"]]
 	var pp: Vector2 = e["p"]
-	var to: Vector2 = g.player - pp
+	var tg := _tgt(pp)
+	var tpos: Vector2 = tg[0]
+	var tpeer: int = tg[1]
+	var to: Vector2 = tpos - pp
 	var dist := to.length()
 	var sc: float = e["sc"]
 	var reach: float = float(info["reach"]) * sc
@@ -1838,8 +1900,11 @@ func _update_enemy(e: Dictionary, delta: float) -> void:
 			_set_state(e, "attack")
 			g._play("select", -4.0, 0.6)
 		elif st == "attack" and float(e["ft"]) > 0.6:
-			if dist < 36.0:
+			if pp.distance_to(g.player) < 36.0:
 				g.hurt_player(int(info["dmg"]) + int(e.get("dmg_add", 0)), pp)
+			for rp in _party:
+				if pp.distance_to(rp[1]) < 36.0:
+					Coop.dun_hurt(int(rp[0]), int(info["dmg"]) + int(e.get("dmg_add", 0)), pp)
 			g.shake_t = maxf(g.shake_t, 0.3)
 			g._play("stone", -2.0, 0.6)
 			g.vfx.add("explosion", pp + Vector2(0, -10), Color(1, 1, 1, 1), 0.5)
@@ -1897,7 +1962,7 @@ func _update_enemy(e: Dictionary, delta: float) -> void:
 				var sp := pp + Vector2(float(e["face"]) * 8.0 * sc, -10.0 * sc)
 				var n_shots := 3 if e["boss"] else 1
 				for k in n_shots:
-					var dirv: Vector2 = (g.player + Vector2(0, -6) - sp).normalized().rotated((k - (n_shots - 1) * 0.5) * 0.3)
+					var dirv: Vector2 = (tpos + Vector2(0, -6) - sp).normalized().rotated((k - (n_shots - 1) * 0.5) * 0.3)
 					var sk: String = info.get("shot", "fire")
 					var spd := 95.0 if sk == "fire" else (75.0 if sk == "dark" else (150.0 if sk == "laser" else 110.0))
 					shots.append({"p": sp, "v": dirv * spd, "t": 0.0, "dmg": int(info["dmg"]) + int(e.get("dmg_add", 0)), "k": sk})
@@ -1906,10 +1971,134 @@ func _update_enemy(e: Dictionary, delta: float) -> void:
 				else:
 					g._play("hatch", -12.0, 1.6 if info.get("shot", "fire") == "fire" else (0.7 if info.get("shot", "") == "dark" else 2.0))
 			elif dist < reach + 8.0 * sc:
-				g.hurt_player(int(info["dmg"]) + (1 if e["boss"] else 0) + int(e.get("dmg_add", 0)) + (1 if e.get("elite", false) else 0), pp)
+				var hd: int = int(info["dmg"]) + (1 if e["boss"] else 0) + int(e.get("dmg_add", 0)) + (1 if e.get("elite", false) else 0)
+				if tpeer == 0:
+					g.hurt_player(hd, pp)
+				else:
+					Coop.dun_hurt(tpeer, hd, pp)
 		if cur >= frames:
 			e["cd"] = 0.8 if not KINDS[e["kind"]].has("turret") else 1.6
 			_set_state(e, "chase")
+
+
+## Nächster Spieler (ich oder ein Mitspieler in derselben Ebene): [Position, Peer (0 = ich)]
+func _tgt(pp: Vector2) -> Array:
+	var best: Vector2 = g.player
+	var bp := 0
+	var bd := pp.distance_squared_to(g.player)
+	for rp in _party:
+		var d2 := pp.distance_squared_to(rp[1])
+		if d2 < bd:
+			bd = d2
+			best = rp[1]
+			bp = int(rp[0])
+	return [best, bp]
+
+
+## Als Mitspieler: Gegner folgen nur dem, was der steuernde Spieler schickt
+func _mirror_enemy(e: Dictionary, delta: float) -> void:
+	e["ft"] = float(e["ft"]) + delta
+	e["flash"] = maxf(0.0, float(e["flash"]) - delta)
+	if e["st"] == "dead" or not e.has("tp"):
+		return
+	var tp: Vector2 = e["tp"]
+	var cur: Vector2 = e["p"]
+	e["p"] = tp if cur.distance_to(tp) > 80.0 else cur.lerp(tp, minf(1.0, delta * 12.0))
+
+
+## Zustand der Ebene für die Mitspieler (nur der steuernde Spieler schickt)
+func net_packet() -> Array:
+	var el: Array = []
+	for e in enemies:
+		var p: Vector2 = e["p"]
+		el.append([int(e.get("id", -1)), str(e["kind"]), snappedf(p.x, 0.1), snappedf(p.y, 0.1), snappedf(float(e["hp"]), 0.01),
+				float(e["max"]), str(e["st"]), float(e["face"]), float(e["sc"]), bool(e["boss"]), bool(e.get("elite", false)), snappedf(float(e["ft"]), 0.01)])
+	var sl: Array = []
+	for sh in shots:
+		var sp: Vector2 = sh["p"]
+		var sv: Vector2 = sh["v"]
+		sl.append([snappedf(sp.x, 0.1), snappedf(sp.y, 0.1), snappedf(sv.x, 0.1), snappedf(sv.y, 0.1), str(sh.get("k", "fire"))])
+	var kl: Array = []
+	for sk in strikes:
+		var kp: Vector2 = sk["p"]
+		kl.append([kp.x, kp.y, float(sk["t"]), float(sk["t0"]), float(sk["r"]), str(sk["k"]), (sk["col"] as Color).to_html()])
+	return [el, sl, kl, mob_dead, descend_pos.x, descend_pos.y]
+
+
+## Zustand vom steuernden Spieler übernehmen. Stirbt ein Gegner, bekommt jeder in der Ebene Beute.
+func net_apply(pk: Array) -> void:
+	if _master or pk.size() < 6:
+		return
+	var byid := {}
+	for e in enemies:
+		byid[int(e.get("id", -1))] = e
+	var here := {}
+	for a0 in pk[0]:
+		var a: Array = a0
+		var id := int(a[0])
+		here[id] = true
+		var hp := float(a[4])
+		var kind := str(a[1])
+		if not KINDS.has(kind):
+			continue
+		var e: Dictionary = byid.get(id, {})
+		if e.is_empty():
+			if hp <= 0.0:
+				continue
+			e = {"p": Vector2(float(a[2]), float(a[3])), "kind": kind, "hp": hp, "max": float(a[5]), "st": str(a[6]), "ft": float(a[11]),
+					"face": float(a[7]), "cd": 0.0, "boss": bool(a[9]), "sc": float(a[8]), "speed": float(KINDS[kind]["speed"]),
+					"kv": Vector2.ZERO, "hit": false, "flash": 0.0, "dmg_add": int(depth - 1) / 15, "elite": bool(a[10]), "id": id}
+			enemies.append(e)
+			continue
+		if e["st"] == "dead":
+			continue
+		if hp <= 0.0:
+			if _mir_ok:
+				e["hp"] = 0.001
+				_damage_enemy(e, 0.01, Vector2.ZERO, true)
+			else:
+				e["hp"] = 0.0
+				_set_state(e, "dead")
+				e["ft"] = 3.0
+			continue
+		if hp < float(e["hp"]) - 0.01:
+			e["flash"] = 0.15
+		e["tp"] = Vector2(float(a[2]), float(a[3]))
+		e["hp"] = hp
+		e["max"] = float(a[5])
+		e["face"] = float(a[7])
+		if str(e["st"]) != str(a[6]):
+			e["st"] = str(a[6])
+			e["ft"] = float(a[11])
+			e["hit"] = false
+	for n in range(enemies.size() - 1, -1, -1):
+		var en: Dictionary = enemies[n]
+		if not here.has(int(en.get("id", -1))) and en["st"] != "dead":
+			enemies.remove_at(n)
+	shots.clear()
+	for s0 in pk[1]:
+		var sa: Array = s0
+		shots.append({"p": Vector2(float(sa[0]), float(sa[1])), "v": Vector2(float(sa[2]), float(sa[3])), "t": 0.0, "dmg": 0, "k": str(sa[4])})
+	strikes.clear()
+	for k0 in pk[2]:
+		var ka: Array = k0
+		strikes.append({"p": Vector2(float(ka[0]), float(ka[1])), "t": float(ka[2]), "t0": float(ka[3]), "r": float(ka[4]), "k": str(ka[5]),
+				"col": Color.html(str(ka[6])), "dmg": 0})
+	mob_dead = maxi(mob_dead, int(pk[3]))
+	var dp := Vector2(float(pk[4]), float(pk[5]))
+	if dp != Vector2.ZERO and descend_pos == Vector2.ZERO and not portal_sealed():
+		descend_pos = dp
+	_mir_ok = true
+
+
+## Treffer eines Mitspielers (ich steuere die Gegner)
+func net_hit(id: int, dmg: float, dir: Vector2) -> void:
+	if not _master:
+		return
+	for e in enemies:
+		if int(e.get("id", -1)) == id and e["st"] != "dead":
+			_damage_enemy(e, dmg, dir)
+			return
 
 
 func _player_hit() -> void:
@@ -1931,8 +2120,12 @@ func _player_hit() -> void:
 		var d: Vector2 = (e["p"] as Vector2) + Vector2(0.0, -6.0) - origin
 		var rr: float = reach + 6.0 * float(e["sc"])
 		if d.length() <= rr and (wide or d.length() < 8.0 or d.normalized().dot(fdir) > -0.15):
-			_damage_enemy(e, dmg, d.normalized() if d.length() > 0.1 else fdir)
-			_apply_status(e, dmg)
+			var hdir: Vector2 = d.normalized() if d.length() > 0.1 else fdir
+			_damage_enemy(e, dmg, hdir)
+			if not _master:
+				Coop.dun_hit(_master_id, inst_key(), int(e.get("id", -1)), dmg, hdir)
+			else:
+				_apply_status(e, dmg)
 			if crit_hit:
 				g.vfx.add("gp_crit", (e["p"] as Vector2) + Vector2(0, -14.0 * float(e["sc"])), Color(1, 1, 1, 1), 0.9)
 			any = true
@@ -3624,5 +3817,8 @@ func draw_map(c: CanvasItem, r: Rect2) -> void:
 		var bp: Vector2 = ((b["p"] as Vector2) - ORIGIN) / T
 		if _seen_at(bp):
 			c.draw_rect(Rect2(o + bp * k - Vector2(1.5, 1.5), Vector2(3, 3)), Color(1.0, 0.25, 0.2))
+	for rp in _party:
+		var rpp: Vector2 = ((rp[1] as Vector2) - ORIGIN) / T
+		c.draw_circle(o + rpp * k, 2.0, Color(0.55, 0.85, 1.0))
 	var pp: Vector2 = (g.player - ORIGIN) / T
 	c.draw_rect(Rect2(o + pp * k - Vector2(1.5, 1.5), Vector2(3, 3)), Color(1.0, 0.95, 0.3))

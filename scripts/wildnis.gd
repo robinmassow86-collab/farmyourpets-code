@@ -108,6 +108,7 @@ func setup(game) -> void:
 
 
 func _init_noise() -> void:
+	_camp_cache.clear()
 	n_elev.seed = seed_v
 	n_elev.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	n_elev.frequency = 0.018
@@ -231,6 +232,71 @@ func cave_at(rx: int, ry: int) -> Array:
 	elif roll < 60:
 		kind = "spider"
 	return [t, kind]
+
+
+## Monsterlager zum Farmen (wie in Grind-Spielen): feste Plätze mit einem Rudel, das schnell nachwächst.
+## Bis zu 2 je Region, nicht auf Wasser/Sand/Eis und nicht direkt an Lagerplatz, Nest oder Höhle.
+const CAMP_RESPAWN := 8.0
+var camp_rt := {}              # Lager -> {Platz: Sekunden bis Nachwuchs}
+var chain_n := 0               # Kette: Siege kurz hintereinander
+var chain_t := 0.0
+
+
+var _camp_cache := {}
+
+
+func camps_in(rx: int, ry: int) -> Array:
+	var ck := Vector2i(rx, ry)
+	if _camp_cache.has(ck):
+		return _camp_cache[ck]
+	var out: Array = []
+	for ci in 2:
+		var h := _h(rx * 3 + ci, ry * 5 - ci, seed_v + 913)
+		if h % 5 == 0:
+			continue
+		var t := Vector2i(rx * RS + 5 + h % (RS - 10), ry * RS + 5 + (h >> 9) % (RS - 10))
+		if rx == 0 and ry == 0 and Vector2(t).length() < 16.0:
+			continue
+		var k := _tile_kind(t.x, t.y)
+		if k == WA or k == SA or k == IC:
+			continue
+		var bad := false
+		for o in [fire_tile(rx, ry), nest_tile(rx, ry)]:
+			if absi(o.x - t.x) < 8 and absi(o.y - t.y) < 8:
+				bad = true
+		var cv := cave_at(rx, ry)
+		if not cv.is_empty() and absi((cv[0] as Vector2i).x - t.x) < 8 and absi((cv[0] as Vector2i).y - t.y) < 8:
+			bad = true
+		for o2 in out:
+			if absi((o2["tile"] as Vector2i).x - t.x) < 10 and absi((o2["tile"] as Vector2i).y - t.y) < 10:
+				bad = true
+		if bad:
+			continue
+		var pool: Array = []
+		for fk in DAY_FOES.get(k, DAY_FOES[GR]):
+			if int(g.dungeon.KINDS[fk]["dmg"]) > 0:
+				pool.append(fk)
+		if pool.is_empty():
+			continue
+		var kind := str(pool[(h >> 4) % pool.size()])
+		out.append({"t": "camp", "key": "c%d,%d,%d" % [rx, ry, ci], "tile": t, "p": ORIGIN + Vector2(t.x * T + 8, t.y * T + 8), "kind": kind,
+				"n": 5 + (h >> 13) % 3, "rx": rx, "ry": ry, "name": "%s-Lager" % str(g.dungeon.KINDS[kind]["name"])})
+	if _camp_cache.size() > 200:
+		_camp_cache.clear()
+	_camp_cache[ck] = out
+	return out
+
+
+## Platz eines Rudelmitglieds rund ums Lager
+func camp_slot(poi: Dictionary, i: int) -> Vector2:
+	var c: Vector2 = poi["p"]
+	var n := int(poi["n"])
+	var a := float(i) / float(n) * TAU + float(_h(i, n, seed_v) % 100) * 0.01
+	for k in 4:
+		var q := c + Vector2(cos(a) * (34.0 - k * 7.0), sin(a) * (22.0 - k * 4.0))
+		if not blocked(q):
+			return q
+	return c
 
 
 func _near_poi(tx: int, ty: int, r: int) -> bool:
@@ -1271,6 +1337,7 @@ func _pois_near(p: Vector2) -> Array:
 			if not c.is_empty():
 				var ct: Vector2i = c[0]
 				out.append({"t": "cave", "key": key, "kind": c[1], "p": ORIGIN + Vector2(ct.x * T + 8, ct.y * T + 12), "tile": ct})
+			out.append_array(camps_in(rx + dx, ry + dy))
 	return out
 
 
@@ -1290,8 +1357,39 @@ func _poi_use(poi: Dictionary) -> void:
 		g.enter_wild_cave(str(poi["kind"]), _h(ct.x, ct.y, seed_v), int(dist), poi["p"] + Vector2(0, 18))
 
 
+func _draw_camp(poi: Dictionary) -> void:
+	var p: Vector2 = poi["p"]
+	var h := _h(int(p.x), int(p.y), 3)
+	# zertrampelter Boden, Knochen, Pfahl mit Schädel und rotem Wimpel
+	g.draw_set_transform(p + Vector2(0, 2), 0.0, Vector2(1.0, 0.5))
+	g.draw_circle(Vector2.ZERO, 15.0, Color(0.3, 0.22, 0.14, 0.35))
+	g.draw_circle(Vector2.ZERO, 9.0, Color(0.25, 0.18, 0.11, 0.3))
+	g.draw_set_transform(Vector2.ZERO)
+	for q in 4:
+		var bp := p + Vector2(float((h >> q) % 22) - 11.0, float((h >> (q + 3)) % 8) - 2.0)
+		g.draw_line(bp - Vector2(2.5, 0.5), bp + Vector2(2.5, -0.5), Color(0.9, 0.87, 0.78), 1.5)
+	g.draw_rect(Rect2(p.x - 1.5, p.y - 22, 3, 23), Color(0.42, 0.28, 0.16))
+	g.draw_rect(Rect2(p.x - 1.5, p.y - 22, 1, 23), Color(0.55, 0.38, 0.22))
+	var wv := sin(g.anim_t * 3.0 + float(h % 10)) * 1.5
+	g.draw_colored_polygon(PackedVector2Array([Vector2(p.x + 1.5, p.y - 21), Vector2(p.x + 11 + wv, p.y - 18), Vector2(p.x + 1.5, p.y - 14)]), Color(0.72, 0.16, 0.14))
+	g.draw_circle(Vector2(p.x, p.y - 24), 3.5, Color(0.93, 0.9, 0.82))
+	g.draw_rect(Rect2(p.x - 2, p.y - 25, 1.5, 1.5), Color(0.15, 0.1, 0.1))
+	g.draw_rect(Rect2(p.x + 0.5, p.y - 25, 1.5, 1.5), Color(0.15, 0.1, 0.1))
+	if p.distance_to(g.player) < 120.0:
+		var f2: Font = g.hud._ui_font(7)
+		var nm := str(poi["name"])
+		var w := f2.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 7).x + 8.0
+		var r := Rect2(p.x - w * 0.5, p.y - 40, w, 10)
+		g.draw_rect(r, Color(0.1, 0.05, 0.08, 0.7))
+		g.draw_rect(Rect2(r.position.x, r.end.y - 1, r.size.x, 1), Color(0.85, 0.3, 0.25, 0.9))
+		g.draw_string(f2, Vector2(r.position.x, r.position.y + 7.5), nm, HORIZONTAL_ALIGNMENT_CENTER, w, 7, Color(1.0, 0.85, 0.78))
+
+
 func _draw_poi(poi: Dictionary) -> void:
 	var p: Vector2 = poi["p"]
+	if poi["t"] == "camp":
+		_draw_camp(poi)
+		return
 	if poi["t"] == "nest":
 		var done := nests_done.has(poi["key"])
 		# Knochen und Zweige im Kreis, in der Mitte Eier
@@ -1402,6 +1500,7 @@ func _update_mobs(delta: float) -> void:
 						has = true
 			if not has:
 				_spawn_boss(poi)
+	_update_camps(delta)
 	# Nachschub
 	spawn_t -= delta
 	if spawn_t <= 0.0:
@@ -1409,7 +1508,7 @@ func _update_mobs(delta: float) -> void:
 		var cap := 9 if is_night() else 7
 		var near := 0
 		for m in mobs:
-			if (m["p"] as Vector2).distance_to(g.player) < 420.0:
+			if (m["p"] as Vector2).distance_to(g.player) < 420.0 and not m.has("camp"):
 				near += 1
 		for rl in rmobs.values():
 			for rm in rl:
@@ -1429,6 +1528,55 @@ func _update_mobs(delta: float) -> void:
 		_mob_ai(m, delta)
 		keep.append(m)
 	mobs = keep
+
+
+## Lager in der Nähe füllen: tote Rudelmitglieder wachsen nach wenigen Sekunden nach
+func _update_camps(delta: float) -> void:
+	chain_t -= delta
+	if chain_t <= 0.0:
+		chain_n = 0
+	for poi in _pois_near(g.player):
+		if poi["t"] != "camp":
+			continue
+		var cp: Vector2 = poi["p"]
+		if cp.distance_to(g.player) > 460.0:
+			continue
+		# Im Koop füllt nur der Spieler mit der kleinsten Nummer in der Nähe das Lager (sonst gäbe es es doppelt)
+		var mine := true
+		for rp in Coop.wild_players():
+			if (rp[1] as Vector2).distance_to(cp) < 460.0 and int(rp[0]) < Coop.my_id():
+				mine = false
+		if not mine:
+			continue
+		var key: String = poi["key"]
+		if not camp_rt.has(key):
+			camp_rt[key] = {}
+		var rt: Dictionary = camp_rt[key]
+		var alive := {}
+		for m in mobs:
+			if str(m.get("camp", "")) == key and m["st"] != "dead":
+				alive[int(m["slot"])] = true
+		for i in int(poi["n"]):
+			if alive.has(i):
+				continue
+			var left := float(rt.get(i, 0.0)) - delta
+			rt[i] = left
+			if left > 0.0:
+				continue
+			var sp := camp_slot(poi, i)
+			var m := _add_mob(str(poi["kind"]), sp, false)
+			m["camp"] = key
+			m["slot"] = i
+			m["home"] = sp
+			# Rudelführer: in fernen Lagern ist einer stärker
+			if i == 0 and Vector2(poi["tile"]).length() > 50.0 and not bool(m["elite"]):
+				m["elite"] = true
+				m["hp"] = float(m["hp"]) * 2.0
+				m["maxhp"] = float(m["hp"])
+				m["dmg"] = int(m["dmg"]) + 1
+			rt[i] = CAMP_RESPAWN + randf() * 4.0
+			if sp.distance_to(g.player) < 260.0:
+				g.vfx.add("puff", sp + Vector2(0, -6), Color(0.8, 0.7, 1.0, 0.8), 0.45)
 
 
 func _spawn_one() -> void:
@@ -1506,7 +1654,17 @@ func _mob_ai(m: Dictionary, delta: float) -> void:
 			m["st"] = "wander"
 	else:
 		var aggro := (170.0 if is_night() else 120.0) * (1.6 if bool(m["boss"]) else 1.0)
+		if m.has("camp"):
+			aggro = 78.0 if is_night() else 62.0
 		if m.has("home") and (m["home"] as Vector2).distance_to(vpos) > 260.0:
+			aggro = 0.0
+		# Rudel lässt sich nicht weit weglocken: zurück zum Lager und wieder heil
+		if m.has("camp") and p.distance_to(m["home"]) > 230.0:
+			m["hurt"] = 0.0
+			m["hp"] = m["maxhp"]
+			m["st"] = "wander"
+			m["wait"] = 3.0
+			m["to"] = m["home"]
 			aggro = 0.0
 		if d < aggro or float(m["hurt"]) > 0.0:
 			m["st"] = "chase"
@@ -1593,6 +1751,11 @@ func _hit_mob(m: Dictionary, dmg: float, by_peer: int = 0, from: Vector2 = Vecto
 	var p: Vector2 = m["p"]
 	m["hp"] = float(m["hp"]) - dmg
 	m["hurt"] = 2.5
+	# Rudel hilft sich: Nachbarn aus demselben Lager greifen mit an
+	if m.has("camp"):
+		for o in mobs:
+			if o != m and str(o.get("camp", "")) == str(m["camp"]) and o["st"] != "dead" and (o["p"] as Vector2).distance_to(p) < 70.0:
+				o["hurt"] = maxf(float(o["hurt"]), 1.6)
 	var src: Vector2 = g.player if from == Vector2.INF else from
 	var kb: Vector2 = (p - src).normalized() * (3.0 if bool(m["boss"]) else 10.0)
 	if not blocked(p + kb):
@@ -1636,7 +1799,7 @@ func mob_packet() -> Array:
 			| (16 if bool(m["flip"]) else 0) | (32 if m["st"] == "dead" else 0)
 		out.append([str(m["id"]), str(m["kind"]), snappedf((m["p"] as Vector2).x, 0.1), snappedf((m["p"] as Vector2).y, 0.1),
 			snappedf(float(m["hp"]), 0.1), float(m["maxhp"]), fl, str(m["name"]) if bool(m["boss"]) else "", snappedf(float(m["hurt"]), 0.1)])
-		if out.size() >= 24:
+		if out.size() >= 40:
 			break
 	return out
 
@@ -1704,13 +1867,25 @@ func _kill(m: Dictionary) -> void:
 	var coins := int((3 + randi() % 5) * dz * (8.0 if bool(m["boss"]) else 1.0) * (2.0 if bool(m["elite"]) else 1.0))
 	g.coins += coins
 	var msg := "+%d Münzen" % coins
+	# Kette: wer schnell hintereinander besiegt, bekommt mehr Erfahrung und alle 10 Siege Bonusmünzen
+	chain_n += 1
+	chain_t = 7.0
+	var cbonus := 0
+	if chain_n % 10 == 0:
+		cbonus = chain_n * 2
+		g.coins += cbonus
+		g._ring(p, Color(1.0, 0.8, 0.35), 0.6, 4.0, 50.0)
+		g._play("powerup", -8.0, 1.2)
+	pops.append({"p": p + Vector2(0, -34), "text": "+%d" % coins, "t": 0.0, "col": Color(1.0, 0.82, 0.35)})
 	if randf() < 0.08 * dz or bool(m["boss"]):
 		var oid: String = g.ItemsScript.ore_of_tier(clampi(int(dz), 1, 4), randi())
 		g.add_ore(oid, 1 + (2 if bool(m["boss"]) else 0))
 		msg += ", Erz"
+		pops.append({"p": p + Vector2(10, -44), "text": "Erz", "t": 0.0, "col": Color(0.75, 0.85, 1.0)})
 	if randf() < 0.03 * dz or bool(m["boss"]):
 		g.forage["juwel"] = int(g.forage["juwel"]) + (3 if bool(m["boss"]) else 1)
 		msg += ", Juwel"
+		pops.append({"p": p + Vector2(-10, -44), "text": "Juwel", "t": 0.0, "col": Color(1.0, 0.55, 0.9)})
 	if bool(m["boss"]):
 		g.portal_scrolls += 1
 		msg += ", Portal-Schriftrolle"
@@ -1719,9 +1894,11 @@ func _kill(m: Dictionary) -> void:
 		g._holy(p)
 		g.play_jingle("victory")
 		g._stat_add("wildbosse", 1)
-	else:
-		g._say(msg)
-	g.hero.gain_xp(int((4.0 + float(m["maxhp"]) * 0.5) * (6.0 if bool(m["boss"]) else 1.0)))
+	elif cbonus > 0:
+		g._say("Kette x%d! +%d Bonusmünzen" % [chain_n, cbonus])
+	g.hero.gain_xp(int((4.0 + float(m["maxhp"]) * 0.5) * (6.0 if bool(m["boss"]) else 1.0) * (1.0 + minf(float(chain_n), 25.0) * 0.02)))
+	if m.has("camp"):
+		g._stat_add("lager", 1)
 	g._stat_add("kills", 1)
 	# seltene Zähmchance wie im Dungeon
 	var e := {"kind": kind, "boss": bool(m["boss"]), "elite": bool(m["elite"]), "p": p}

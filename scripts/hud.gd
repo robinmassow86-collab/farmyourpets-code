@@ -353,7 +353,7 @@ func _u3(name: String) -> Texture2D:
 
 
 ## Menü-Symbole aus dem Hologramm-Paket (weiß eingefärbt)
-const MENU_ICONS := {0: 10, 1: 13, 2: 20, 3: 4, 4: 5, 5: 12, 6: 24, 7: 19, 8: 35, 9: 21, 10: 22, 11: 7, 12: 23}
+const MENU_ICONS := {0: 10, 1: 13, 2: 20, 3: 4, 4: 5, 5: 12, 6: 24, 7: 19, 8: 35, 9: 21, 10: 22, 11: 7, 12: 23, 13: 17, 14: 14, 16: 32}
 
 
 func _u(name: String) -> Texture2D:
@@ -641,13 +641,13 @@ func _slot_name(slot: int) -> String:
 	return "%s-Samen  (%d Münzen)  %s" % [info["name"], info["price"], game.season_text(key)]
 
 
-func _draw_icon(tex: Texture2D, p: Vector2, size: float) -> void:
+func _draw_icon(tex: Texture2D, p: Vector2, size: float, mod: Color = Color(1, 1, 1, 1)) -> void:
 	var sz := tex.get_size()
 	var sc := minf(size / sz.x, size / sz.y)
 	if sc >= 1.0:
 		sc = floorf(sc)
 	var ds := sz * sc
-	draw_texture_rect(tex, Rect2(p + (Vector2(size, size) - ds) * 0.5, ds), false)
+	draw_texture_rect(tex, Rect2(p + (Vector2(size, size) - ds) * 0.5, ds), false, mod)
 
 
 func _new_particle(anywhere: bool) -> Dictionary:
@@ -795,6 +795,8 @@ func _draw() -> void:
 		_draw_quest()
 	if game.dun or game.area == "wild":
 		_draw_hearts()
+	if game.area == "wild" and not game.dun:
+		_draw_chain()
 	_shift(Vector2((1.0 - _ie(0.1) + mh) * 140.0, 0.0))
 	_draw_daycard(dusk)
 	if game.dun:
@@ -1364,12 +1366,15 @@ func _draw_hints() -> void:
 
 
 var _help_a := 1.0
+var _toast_bot := 0.0     # Unterkante der Meldung oben (die Koop-Plakette weicht ihr aus)
+var _coop_y := 4.0
 var _toast_extra := 0.0   # zusätzliche Höhe einer zweizeiligen Meldung (schiebt Dungeon-Anzeigen nach unten)
 
 
 func _draw_toast() -> void:
 	var msg: String = game.message
 	_toast_extra = 0.0
+	_toast_bot = 0.0
 	if msg == "" or game.menu_open:
 		return
 	var fade := clampf(float(game.message_time) / 0.5, 0.0, 1.0)
@@ -1403,6 +1408,7 @@ func _draw_toast() -> void:
 	if float(game.message_time) < 0.35:
 		ty = lerpf(-22.0 - hgt, 8.0, _ease(float(game.message_time) / 0.35))
 	var r := Rect2((VW - mw) * 0.5, ty, mw, hgt)
+	_toast_bot = r.end.y if fade > 0.3 else 0.0
 	_fancy(r, C_ACC, 1.0, _toast_age / 0.6)
 	for li in lines.size():
 		_text(Vector2(r.position.x, r.position.y + 12.0 + 10.0 * li), str(lines[li]), fs, Color(C_TXT.r, C_TXT.g, C_TXT.b, fade),
@@ -1520,7 +1526,7 @@ func _draw_quest() -> void:
 	var hh: float = 15.0 + 26.0 * _qanim
 	var r := Rect2(6, 27, 128, hh)
 	blur_rect(r, 6.0)
-	draw_style_box(_sbf("qcard", Color(0.07, 0.1, 0.14, 0.72), Color(1, 1, 1, 0.14), 7, Color(0, 0, 0, 0.25), 3), r)
+	draw_style_box(_sbf("qcard", Color(0.09, 0.06, 0.14, 0.76), Color(1.0, 0.85, 0.6, 0.18), 7, Color(0, 0, 0, 0.25), 3), r)
 	var head := Rect2(r.position.x, r.position.y, r.size.x, 15.0)
 	_hit(head, "qtoggle", 0)
 	var hov: bool = _is_hover("qtoggle", 0)
@@ -1553,7 +1559,9 @@ func _draw_quest() -> void:
 	if fw > 0.0:
 		draw_rect(Rect2(br.position, Vector2(fw, br.size.y)), Color(ac.r, ac.g, ac.b, al))
 	_text(Vector2(r.position.x + 84, r.position.y + 36), "%d/%d" % [have, amount], S_XS, Color(C_TXT.r, C_TXT.g, C_TXT.b, al))
-	_text(Vector2(r.end.x - 6, r.position.y + 36), "+%d" % int(q["coins"]), S_XS, Color(C_ACC.r, C_ACC.g, C_ACC.b, al), HORIZONTAL_ALIGNMENT_RIGHT, 24)
+	_text(Vector2(r.end.x - 34, r.position.y + 36), "+%d" % int(q["coins"]), S_XS, Color(UI_GOLD.r, UI_GOLD.g, UI_GOLD.b, al), HORIZONTAL_ALIGNMENT_RIGHT, 24)
+	draw_circle(Vector2(r.end.x - 6.5, r.position.y + 33.0), 3.0, Color(UI_GOLD2.r, UI_GOLD2.g, UI_GOLD2.b, al))
+	draw_circle(Vector2(r.end.x - 6.5, r.position.y + 33.0), 1.8, Color(UI_GOLD.r, UI_GOLD.g, UI_GOLD.b, al))
 
 
 func _draw_clock(dusk: float) -> void:
@@ -2031,6 +2039,15 @@ func _draw_wildmap() -> void:
 					draw_line(np + Vector2(2.5, -2.5), np + Vector2(-2.5, 2.5), nc, 1.5)
 					if mouse.distance_to(np) < 7.0:
 						tip = "Boss-Nest (besiegt)" if done else "Boss-Nest - Vorsicht!"
+			for cmp in w.camps_in(rx, ry):
+				var ctl: Vector2i = cmp["tile"]
+				if w.explored.has("%d,%d" % [floori(float(ctl.x) / 32.0), floori(float(ctl.y) / 32.0)]):
+					var cpp: Vector2 = o + Vector2(ctl) / 32.0 * cpx
+					if mr.has_point(cpp):
+						draw_circle(cpp, 2.4, Color(0.62, 0.12, 0.3))
+						draw_arc(cpp, 3.6, 0.0, TAU, 12, Color(0.62, 0.12, 0.3, 0.6), 1.0)
+						if mouse.distance_to(cpp) < 6.0:
+							tip = "%s - Monster wachsen schnell nach" % str(cmp["name"])
 	if game.area == "wild":
 		var pm: Vector2 = o + (game.player - w.ORIGIN) / 16.0 / 32.0 * cpx
 		var pul := 0.5 + 0.5 * sin(_t * 5.0)
@@ -2064,7 +2081,7 @@ func _draw_wildmap() -> void:
 	ly += 12.0
 	_text(Vector2(lx, ly), "ZEICHEN", S_XS, C_MUT)
 	ly += 6.0
-	for sy in [["fire", "Lagerplatz"], ["portal", "mit Portal"], ["cave", "Höhle"], ["legend", "Legendäre Höhle"], ["nest", "Boss-Nest"]]:
+	for sy in [["fire", "Lagerplatz"], ["portal", "mit Portal"], ["cave", "Höhle"], ["legend", "Legendäre Höhle"], ["nest", "Boss-Nest"], ["camp", "Monsterlager"]]:
 		var sp := Vector2(lx + 3.5, ly + 6.0)
 		match str(sy[0]):
 			"fire":
@@ -2078,6 +2095,9 @@ func _draw_wildmap() -> void:
 			"nest":
 				draw_line(sp + Vector2(-2.5, -2.5), sp + Vector2(2.5, 2.5), Color(0.8, 0.15, 0.12), 1.5)
 				draw_line(sp + Vector2(2.5, -2.5), sp + Vector2(-2.5, 2.5), Color(0.8, 0.15, 0.12), 1.5)
+			"camp":
+				draw_circle(sp, 2.4, Color(0.62, 0.12, 0.3))
+				draw_arc(sp, 3.6, 0.0, TAU, 12, Color(0.62, 0.12, 0.3, 0.6), 1.0)
 		_text(Vector2(lx + 11, ly + 9), str(sy[1]), S_XS, C_TXT)
 		ly += 10.0
 	# Zahlen rechts
@@ -2932,7 +2952,7 @@ func _draw_menu() -> void:
 	_shell(r, "Farm Your Pets", sub, "rpg_plough")
 	var top := r.position.y + 54.0
 	var colw := (r.size.x - 34.0) * 0.5
-	var groups := [[0, 1, 2, 11, 13, 3, 16], [4, 12, 9], [5, 10, 6, 15, 7, 8, 14]]
+	var groups := [[0, 1, 2, 11, 13, 3, 16], [4, 12, 9], [5, 10, 6, 7, 8, 14]]
 	var cards := [Rect2(r.position.x + 12, top, colw, 7 * 21.0 + 22.0), Rect2(), Rect2(r.position.x + 22 + colw, top, colw, 7 * 21.0 + 22.0)]
 	cards[1] = Rect2(r.position.x + 12, (cards[0] as Rect2).end.y + 8.0, colw, 3 * 21.0 + 10.0)
 	var caps := ["Spiel", "", "Einstellungen"]
@@ -3965,6 +3985,24 @@ func _draw_hearts() -> void:
 		_heart(Vector2(r.position.x + 5.0 + i * 13.0, r.position.y + 4.0), f)
 
 
+## Kette in der Wildnis: Siege kurz hintereinander, mit ablaufendem Balken
+func _draw_chain() -> void:
+	var w = game.wildnis
+	if int(w.chain_n) < 2:
+		return
+	var lab := "Kette x%d" % int(w.chain_n)
+	var bonus := "+%d %% EP" % int(minf(float(w.chain_n), 25.0) * 2.0)
+	var wd := _tw(lab, S_SM) + _tw(bonus, S_XS) + 22.0
+	var r := Rect2(8.0, 88.0, wd, 16.0)
+	var pul := clampf(1.0 - (7.0 - float(w.chain_t)) * 3.0, 0.0, 1.0)
+	_grad_rr(r, 8.0, Color(0.32, 0.12, 0.1, 0.85).lerp(Color(0.6, 0.3, 0.1, 0.9), pul), Color(0.12, 0.05, 0.06, 0.85))
+	_rim_rr(r, 8.0, Color(1.0, 0.6, 0.35, 0.7))
+	_text(Vector2(r.position.x + 8, r.position.y + 11.5), lab, S_SM, UI_GOLD)
+	_text(Vector2(r.position.x + 12 + _tw(lab, S_SM), r.position.y + 11.5), bonus, S_XS, C_TXT)
+	var f := clampf(float(w.chain_t) / 7.0, 0.0, 1.0)
+	draw_rect(Rect2(r.position.x + 6, r.end.y - 3, (r.size.x - 12) * f, 1.5), Color(1.0, 0.7, 0.35, 0.9))
+
+
 func _draw_dun_map() -> void:
 	var r := Rect2(VW - 120.0, 62.0, 114.0, 80.0)
 	_pill(r)
@@ -4487,6 +4525,41 @@ func _vault_row(r: Rect2, row: Dictionary, hit_t: String, idx: int, sel: bool) -
 		_text(Vector2(r.position.x, r.position.y + 13), cnt, S_SM, C_GOOD, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 4.0)
 
 
+const VAULT_COLS := 7
+const VAULT_ROWS := 5
+
+
+func _vault_cell(box: Rect2, i: int) -> Rect2:
+	var cw := 36.0
+	var ox := box.position.x + (box.size.x - cw * VAULT_COLS) * 0.5 + 1.0
+	return Rect2(ox + float(i % VAULT_COLS) * cw, box.position.y + 6.0 + float(i / VAULT_COLS) * cw, cw - 3.0, cw - 3.0)
+
+
+func _vault_slot(r: Rect2, row: Dictionary, hit_t: String, idx: int, sel: bool) -> void:
+	var key: String = str(row["k"])
+	_hit(r, hit_t, idx)
+	var rar := clampi(int(row["rar"]), 0, 3)
+	var rc: Color = game.ItemsScript.RAR_COL[rar]
+	_slot2(r, sel, _is_hover(hit_t, idx), rc if rar > 0 else Color(0, 0, 0, 0))
+	_draw_icon(_vicon(str(row["icon"])), r.position + Vector2(6.5, 6.5), 20.0)
+	var cnt := ("St.%d" % int(row["n"])) if key.begins_with("g:") else (str(int(row["n"])) if int(row["n"]) > 1 else "")
+	if cnt != "":
+		_badge(r.end + Vector2(0, 1), cnt, C_GOOD)
+
+
+## Name des gewählten Dings unter dem Raster
+func _vault_info(p: Vector2, row: Dictionary) -> void:
+	if row.is_empty():
+		return
+	var key: String = str(row["k"])
+	var nm: String = str(row["name"])
+	if key.begins_with("w:") and int(game.wlv.get(key.substr(2), 0)) > 0:
+		nm += " +%d" % int(game.wlv[key.substr(2)])
+	var rar := clampi(int(row["rar"]), 0, 3)
+	_text(p, nm + ("  x%d" % int(row["n"]) if int(row["n"]) > 1 and not key.begins_with("g:") else ""), S_SM,
+			game.ItemsScript.RAR_COL[rar] if rar > 0 else UI_GOLD, HORIZONTAL_ALIGNMENT_LEFT, 180.0)
+
+
 ## Lagertruhe im Haus: unendlich, 5 Reiter, alles sortiert sich selbst ein
 func _draw_vault() -> void:
 	var v = game.vlt
@@ -4508,30 +4581,47 @@ func _draw_vault() -> void:
 	var ty := r.position.y + 66.0
 	_cap(Vector2(lx, ty), "In der Truhe  (klicken = herausnehmen)")
 	_cap(Vector2(rx, ty), "Rucksack  (klicken = einlagern)")
-	_box(Rect2(lx - 4, ty + 4, colw + 8, 214), "inset")
-	_box(Rect2(rx - 4, ty + 4, colw + 8, 214), "inset")
+	var vbox := Rect2(lx - 4, ty + 4, colw + 8, 214)
+	var pbox := Rect2(rx - 4, ty + 4, colw + 8, 214)
+	_card(vbox)
+	_card(pbox)
 	var vr: Array = v.rows_vault(v.tab)
 	var pr: Array = v.rows_pack(v.tab)
 	v.sel = clampi(v.sel, 0, maxi(0, vr.size() - 1))
-	var first: int = clampi(v.sel - 9, 0, maxi(0, vr.size() - 10))
-	for n in range(first, mini(vr.size(), first + 10)):
-		_vault_row(Rect2(lx, ty + 8.0 + float(n - first) * 21.0, colw, 20.0), vr[n], "vst", n, n == v.sel)
+	# Raster: 7 Fächer je Reihe, 5 Reihen sichtbar; unten steht der Name des gewählten Dings
+	var vis := VAULT_COLS * VAULT_ROWS
+	var first: int = clampi((v.sel / VAULT_COLS - (VAULT_ROWS - 1)) * VAULT_COLS, 0, maxi(0, ceili(float(vr.size()) / VAULT_COLS) * VAULT_COLS - vis))
+	var info_v: Dictionary = vr[v.sel] if v.sel < vr.size() else {}
+	for n in range(first, mini(vr.size(), first + vis)):
+		var cr := _vault_cell(vbox, n - first)
+		_vault_slot(cr, vr[n], "vst", n, n == v.sel)
+		if _is_hover("vst", n):
+			info_v = vr[n]
 	if vr.is_empty():
 		_text(Vector2(lx, ty + 40), "Noch leer - lege Dinge aus dem", S_SM, C_MUT)
 		_text(Vector2(lx, ty + 52), "Rucksack hinein. Sie sortieren sich", S_SM, C_MUT)
 		_text(Vector2(lx, ty + 64), "selbst in den richtigen Reiter.", S_SM, C_MUT)
-	elif vr.size() > 10:
-		_text(Vector2(lx, ty + 224), "%d / %d" % [v.sel + 1, vr.size()], S_XS, C_MUT)
-	for n in mini(pr.size(), 10):
-		_vault_row(Rect2(rx, ty + 8.0 + float(n) * 21.0, colw, 20.0), pr[n], "vpk", n, false)
+	elif vr.size() > vis:
+		_text(Vector2(lx, vbox.end.y - 7), "%d / %d" % [v.sel + 1, vr.size()], S_XS, C_MUT, HORIZONTAL_ALIGNMENT_RIGHT, colw)
+	var info_p: Dictionary = {}
+	for n in mini(pr.size(), vis):
+		_vault_slot(_vault_cell(pbox, n), pr[n], "vpk", n, false)
+		if _is_hover("vpk", n):
+			info_p = pr[n]
 	if pr.is_empty():
 		_text(Vector2(rx, ty + 40), "Hier ist nichts, was in diesen", S_SM, C_MUT)
 		_text(Vector2(rx, ty + 52), "Reiter gehört.", S_SM, C_MUT)
-	elif pr.size() > 10:
-		_text(Vector2(rx, ty + 224), "+ %d weitere" % (pr.size() - 10), S_XS, C_MUT)
+	elif pr.size() > vis:
+		_text(Vector2(rx, pbox.end.y - 7), "+ %d weitere (erst einlagern)" % (pr.size() - vis), S_XS, C_MUT, HORIZONTAL_ALIGNMENT_RIGHT, colw)
+	_vault_info(Vector2(lx, vbox.end.y - 7), info_v)
+	_vault_info(Vector2(rx, pbox.end.y - 7), info_p)
 	var br := Rect2(r.end.x - 170.0, r.end.y - 38.0, 150.0, 18.0)
-	_small_btn(br, "Alles einlagern (T)", "vall", 0)
+	_btn2(br, "Alles einlagern (T)", true, "vall", 0)
 	_footer(r, "A D Reiter   W S wählen   E nehmen   Umschalt alle   Esc schließen")
+
+
+const COOK_COLS := 10
+const COOK_CELL := 23.0
 
 
 func _draw_cooking() -> void:
@@ -4541,45 +4631,60 @@ func _draw_cooking() -> void:
 	var names := {}
 	for key in game.CROP_KEYS:
 		names[key] = game.CROPS[key]["name"]
-	var first_r: int = clampi(game.menu_sel - 9, 0, maxi(0, recipes.size() - 10))
-	for n in range(first_r, mini(recipes.size(), first_r + 10)):
+	# Raster aller Gerichte: kochbare leuchten golden, fehlende Zutaten sind abgedunkelt
+	var gx := r.position.x + 8.0
+	var gy := r.position.y + 36.0
+	var n_can := 0
+	for n in recipes.size():
 		var rec: Dictionary = recipes[n]
-		var y := r.position.y + 34.0 + float(n - first_r) * 20.0
+		var cr := Rect2(gx + float(n % COOK_COLS) * COOK_CELL, gy + float(n / COOK_COLS) * COOK_CELL, COOK_CELL - 2.0, COOK_CELL - 2.0)
 		var can: bool = game._can_cook(rec)
+		if can:
+			n_can += 1
 		var sel: bool = n == game.menu_sel
-		_hit(Rect2(r.position.x + 8, y, 232, 19), "row", n)
-		if sel:
-			_row_hl(Rect2(r.position.x + 8, y, 232, 19))
-		_draw_icon(_food_tex(str(rec["icon"])), Vector2(r.position.x + 11, y + 1), 16.0)
-		_text(Vector2(r.position.x + 32, y + 13), str(rec["name"]), S_SM, C_TXT if can else C_MUT)
+		_hit(cr, "cgrid", n)
+		_slot2(cr, sel, _is_hover("cgrid", n))
+		var ic := _food_tex(str(rec["icon"]))
+		if can or sel:
+			_draw_icon(ic, cr.position + Vector2(2.5, 2.5), 16.0)
+		else:
+			_draw_icon(ic, cr.position + Vector2(2.5, 2.5), 16.0, Color(0.55, 0.5, 0.62, 0.55))
 		var dc: int = game.dishes[rec["id"]]
 		if dc > 0:
-			_text(Vector2(r.position.x + 8, y + 13), "x%d" % dc, S_SM, C_GOOD, HORIZONTAL_ALIGNMENT_RIGHT, 228)
-	if recipes.size() > 10:
-		_text(Vector2(r.position.x + 8, r.end.y - 22), "%d / %d" % [game.menu_sel + 1, recipes.size()], S_XS, C_MUT)
+			_badge(cr.end + Vector2(1, 1), str(dc), C_GOOD)
+	var ly := gy + ceilf(float(recipes.size()) / float(COOK_COLS)) * COOK_CELL + 4.0
+	_text(Vector2(gx, ly + 7.5), "Hell = kochbar (%d)" % n_can, S_XS, C_MUT)
+	_badge(Vector2(gx + 112, ly + 8.5), "2", C_GOOD)
+	_text(Vector2(gx + 116, ly + 7.5), "im Vorrat", S_XS, C_MUT)
+	# Rechts: das gewählte Gericht
 	var sel2: Dictionary = recipes[game.menu_sel]
-	var dx := r.position.x + 252.0
-	_box(Rect2(dx, r.position.y + 34, 180, r.size.y - 58), "inset")
-	_box(Rect2(dx + 8, r.position.y + 42, 40, 40), "slot")
+	var dx := r.position.x + 248.0
+	var dr := Rect2(dx, r.position.y + 34, 184, r.size.y - 58)
+	_card(dr)
+	_slot2(Rect2(dx + 8, r.position.y + 42, 40, 40), true, false)
 	_draw_icon(_food_tex(str(sel2["icon"])), Vector2(dx + 12, r.position.y + 46), 32.0)
-	_text(Vector2(dx + 56, r.position.y + 58), str(sel2["name"]), S_MD, C_ACC, HORIZONTAL_ALIGNMENT_LEFT, 120.0)
+	_text(Vector2(dx + 56, r.position.y + 57), str(sel2["name"]), S_MD, UI_GOLD, HORIZONTAL_ALIGNMENT_LEFT, 124.0)
+	var have_d: int = game.dishes[sel2["id"]]
+	_text(Vector2(dx + 56, r.position.y + 72), "im Vorrat: %d" % have_d if have_d > 0 else "noch keins gekocht", S_XS, C_GOOD if have_d > 0 else C_MUT)
 	var bfx: Array = game.buff_of(str(sel2["id"]))
-	_text(Vector2(dx + 8, r.position.y + 94), "%s" % str(game.BUFF_NAMES[bfx[0]]), S_SM, C_GOOD)
-	_text(Vector2(dx + 8, r.position.y + 106), "%d s  |  Verkauf %d" % [int(bfx[1]), int(sel2["sell"])], S_XS, C_TXT)
-	_cap(Vector2(dx + 8, r.position.y + 124), "Zutaten")
+	_text(Vector2(dx + 8, r.position.y + 96), "%s" % str(game.BUFF_NAMES[bfx[0]]), S_SM, C_GOOD)
+	_text(Vector2(dx + 8, r.position.y + 108), "%d s  |  Verkauf %d" % [int(bfx[1]), int(sel2["sell"])], S_XS, C_TXT)
+	_cap(Vector2(dx + 8, r.position.y + 126), "Zutaten")
 	var need: Dictionary = sel2["need"]
-	var ny := r.position.y + 124.0
+	var ny := r.position.y + 126.0
 	for k in need.keys():
 		ny += 15.0
 		var have: int = game._have(k)
 		var want: int = need[k]
 		var iname: String = str(names[k]) if names.has(k) else game.forage_name(k.substr(2))
 		_text(Vector2(dx + 8, ny), iname, S_SM, C_GOOD if have >= want else C_BAD)
-		_text(Vector2(dx, ny), "%d / %d" % [have, want], S_SM, C_MUT, HORIZONTAL_ALIGNMENT_RIGHT, 172.0)
+		_text(Vector2(dx, ny), "%d / %d" % [have, want], S_SM, C_MUT, HORIZONTAL_ALIGNMENT_RIGHT, 176.0)
+	var can2: bool = game._can_cook(sel2)
+	_btn2(Rect2(dx + 8, dr.end.y - 26, dr.size.x - 16, 18), "Kochen" if can2 else "Zutaten fehlen", true, "cookbtn", 0, can2)
 	var cm: String = game.cook_msg
 	if cm != "":
-		_text(Vector2(dx, r.end.y - 30), cm, S_SM, C_ACC, HORIZONTAL_ALIGNMENT_CENTER, 180.0)
-	_footer(r, "W S wählen   E kochen   Esc schließen")
+		_text(Vector2(dx, dr.end.y - 32), cm, S_XS, C_ACC, HORIZONTAL_ALIGNMENT_CENTER, dr.size.x)
+	_footer(r, "W A S D wählen   E kochen   Esc schließen")
 
 
 func _draw_look() -> void:
@@ -5140,7 +5245,7 @@ func _draw_slots(tt: float) -> void:
 	_grad_rr(Rect2(hr.position + Vector2(0, 3), hr.size), 12.0, Color(0, 0, 0, 0.4), Color(0, 0, 0, 0.4))
 	_grad_rr(hr, 12.0, Color(0.18, 0.13, 0.27, 0.94), Color(0.09, 0.06, 0.14, 0.94))
 	_rim_rr(hr, 12.0, UI_RIM)
-	_text(Vector2(0, 65), "Speicherplatz wählen", S_LG + 2, UI_GOLD, HORIZONTAL_ALIGNMENT_CENTER, VW)
+	_text(Vector2(0, 65), "Mit welchem Spielstand?" if game.open_coop else "Speicherplatz wählen", S_LG + 2, UI_GOLD, HORIZONTAL_ALIGNMENT_CENTER, VW)
 	var cw := 170.0
 	var gap := 14.0
 	var x0 := (VW - (cw * 3.0 + gap * 2.0)) * 0.5
@@ -5518,7 +5623,12 @@ func _rr_pts(r: Rect2, rad: float) -> PackedVector2Array:
 	if _rr_cache.has(key):
 		return _rr_cache[key]
 	var pts := PackedVector2Array()
-	rad = minf(rad, minf(r.size.x, r.size.y) * 0.5)
+	# nie ganz die halbe Höhe: sonst fallen Punkte zusammen und das Vieleck lässt sich nicht zeichnen
+	rad = maxf(0.0, minf(rad, minf(r.size.x, r.size.y) * 0.5 - 0.15))
+	if rad < 0.5:
+		pts = PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
+		_rr_cache[key] = pts
+		return pts
 	var cs := [[r.position + Vector2(rad, rad), PI], [Vector2(r.end.x - rad, r.position.y + rad), PI * 1.5],
 		[r.end - Vector2(rad, rad), 0.0], [Vector2(r.position.x + rad, r.end.y - rad), PI * 0.5]]
 	for c in cs:
@@ -5886,8 +5996,17 @@ func _draw_coop() -> void:
 		var rr := Rect2(lc.position.x + 8, ry, lc.size.x - 16, 16)
 		_grad_rr(rr, 5.0, Color(1, 1, 1, 0.05), Color(1, 1, 1, 0.02))
 		draw_circle(Vector2(rr.position.x + 9, rr.position.y + 8), 3.0, C_GOOD)
-		_text(Vector2(rr.position.x + 18, rr.position.y + 11.5), str(e["name"]), S_SM, C_TXT)
-		_text(Vector2(rr.position.x, rr.position.y + 11.5), str(e.get("where", "")), S_XS, UI_DIM, HORIZONTAL_ALIGNMENT_RIGHT, rr.size.x - 6.0)
+		_text(Vector2(rr.position.x + 18, rr.position.y + 11.5), str(e["name"]), S_SM, C_TXT, HORIZONTAL_ALIGNMENT_LEFT, 96.0)
+		var wx := 6.0
+		if e.has("id"):
+			# Knopf: direkt zum Mitspieler (auch in seine Höhlenebene)
+			var gb := Rect2(rr.end.x - 34.0, rr.position.y + 1.5, 32.0, 13.0)
+			_hit(gb, "coop_goto", int(e["id"]))
+			var ghv := _is_hover("coop_goto", int(e["id"]))
+			_grad_rr(gb, 6.0, UI_GOLD.lightened(0.15) if ghv else UI_GOLD, UI_GOLD2)
+			_text(Vector2(gb.position.x, gb.position.y + 9.5), "Hin", S_XS, Color("3a2208"), HORIZONTAL_ALIGNMENT_CENTER, gb.size.x)
+			wx = 40.0
+		_text(Vector2(rr.position.x + 110, rr.position.y + 11.5), str(e.get("where", "")), S_XS, UI_DIM, HORIZONTAL_ALIGNMENT_RIGHT, rr.size.x - 110.0 - wx)
 	# --- Beitreten
 	_card(rc, "Einem Hof beitreten")
 	var fy := rc.position.y + 18.0
@@ -5923,22 +6042,48 @@ func _draw_coop() -> void:
 
 
 ## Koop-Anzeige: kleine Plakette oben und Pfeile am Rand zu Mitspielern außerhalb des Bildes
+## Ist der Mitspieler dort, wo ich bin (gleiche Höhlenebene bzw. gleiches Gebiet)?
+func _coop_same_place(st: Array) -> bool:
+	if game.dun:
+		return st.size() > 11 and str(st[11]) == game.dungeon.inst_key()
+	return str(st[2]) == str(game.area) and bool(st[3]) == bool(game.indoor)
+
+
 func _draw_coop_hud() -> void:
 	if not Coop.active() or game.menu_open or game.title_open:
 		return
 	var n: int = Coop.players.size() + 1
 	var lab := "Koop · %d Spieler" % n
 	var w := _tw(lab, S_XS) + 22.0
-	var r := Rect2((VW - w) * 0.5, 4.0, w, 12.0)
+	_coop_y = lerpf(_coop_y, maxf(4.0, _toast_bot + 3.0), 0.25)
+	var r := Rect2((VW - w) * 0.5, _coop_y, w, 12.0)
 	_grad_rr(r, 6.0, Color(0.08, 0.05, 0.13, 0.8), Color(0.05, 0.03, 0.08, 0.8))
 	_rim_rr(r, 6.0, Color(1.0, 0.8, 0.45, 0.45))
 	draw_circle(Vector2(r.position.x + 8, r.position.y + 6), 2.6, C_GOOD)
 	_text(Vector2(r.position.x + 14, r.position.y + 9.5), lab, S_XS, C_TXT)
 	var ct: Transform2D = game.get_viewport().get_canvas_transform()
 	var scr := Rect2(18, 26, VW - 36, VH - 70)
+	# Lebensleisten der Mitspieler, die mit mir kämpfen (gleiche Höhlenebene oder Wildnis)
+	var py := r.end.y + 3.0
 	for id in Coop.players.keys():
 		var st: Array = Coop.players[id]["st"]
-		if st.size() < 10 or str(st[2]) != str(game.area) or bool(st[3]) != bool(game.indoor) or game.dun:
+		if st.size() < 18 or not _coop_same_place(st):
+			continue
+		if not (game.dun or game.area == "wild"):
+			break
+		var hm := maxf(1.0, float(st[17]))
+		var hf := clampf(float(st[16]) / hm, 0.0, 1.0)
+		var nm0 := str(Coop.players[id]["name"])
+		var pr := Rect2((VW - 84.0) * 0.5, py, 84.0, 10.0)
+		_grad_rr(pr, 5.0, Color(0.08, 0.05, 0.13, 0.75), Color(0.05, 0.03, 0.08, 0.75))
+		_text(Vector2(pr.position.x + 5, pr.position.y + 7.5), nm0, S_XS, C_TXT, HORIZONTAL_ALIGNMENT_LEFT, 38.0)
+		var bar := Rect2(pr.position.x + 44.0, pr.position.y + 3.5, 35.0, 3.0)
+		draw_rect(bar, Color(0.25, 0.1, 0.12, 0.9))
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * hf, bar.size.y)), Color(1.0, 0.36, 0.34) if hf < 0.35 else Color(0.98, 0.5, 0.42))
+		py += 12.0
+	for id in Coop.players.keys():
+		var st: Array = Coop.players[id]["st"]
+		if st.size() < 10 or not _coop_same_place(st):
 			continue
 		var sp: Vector2 = ct * Vector2(float(st[0]), float(st[1]))
 		if scr.has_point(sp):

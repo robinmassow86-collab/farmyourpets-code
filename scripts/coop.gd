@@ -31,6 +31,7 @@ var _grow_t := 0.0
 var _clock_t := 0.0
 var _wild_t := 0.0
 var _mob_t := 0.0
+var _dun_t := 0.0
 var _snap_tiles := {}
 var _snap_decor := {}
 var _snap_blocks := {}
@@ -320,6 +321,15 @@ func _process(delta: float) -> void:
 	if _mob_t > 0.12 and m.area == "wild" and not m.dun:
 		_mob_t = 0.0
 		_mobs.rpc(m.wildnis.mob_packet())
+	_dun_t += delta
+	if _dun_t > 0.1 and m.dun:
+		_dun_t = 0.0
+		var dp := dun_players()
+		if not dp.is_empty() and m.dungeon._master:
+			var key: String = m.dungeon.inst_key()
+			var pk: Array = m.dungeon.net_packet()
+			for rp in dp:
+				_dmobs.rpc_id(int(rp[0]), key, pk)
 	_wild_t += delta
 	if _wild_t > 0.5:
 		_wild_t = 0.0
@@ -555,7 +565,10 @@ func draw_ghosts(cv: Node2D, m: Node) -> void:
 		var st: Array = players[id]["st"]
 		if st.size() < 10 or float(players[id]["t"]) > 5.0:
 			continue
-		if str(st[2]) != str(m.area) or bool(st[3]) != bool(m.indoor) or bool(m.dun):
+		if bool(m.dun):
+			if st.size() < 12 or str(st[11]) != m.dungeon.inst_key():
+				continue
+		elif str(st[2]) != str(m.area) or bool(st[3]) != bool(m.indoor):
 			continue
 		var p := Vector2(float(st[0]), float(st[1]))
 		var anim: String = str(st[4])
@@ -593,7 +606,11 @@ func roster() -> Array:
 		var where := ""
 		if st.size() > 2:
 			where = {"farm": "auf dem Hof", "town": "in Sonnental", "wild": "in der Wildnis", "stall": "im Stall", "glass": "im Gewächshaus", "dungeon": "in einer Höhle"}.get(str(st[2]), "")
-		out.append({"name": str(players[id]["name"]) + (" (Gastgeber)" if id == 1 else ""), "where": where})
+			if str(st[2]) == "dungeon" and st.size() > 15 and str(st[15]) != "":
+				where = "in " + str(st[15])
+				if m != null and m.dun and str(st[11]) == m.dungeon.inst_key():
+					where += " (bei dir)"
+		out.append({"name": str(players[id]["name"]) + (" (Gastgeber)" if id == 1 else ""), "where": where, "id": id})
 	return out
 
 
@@ -669,3 +686,66 @@ func _hurt(dmg: int, from: Vector2) -> void:
 	if m != null and m.area == "wild" and not m.dun:
 		m.hurt_player(dmg, from)
 		m.wildnis.calm_t = 0.0
+
+
+
+# ---------------------------------------------------------------- Gemeinsame Höhlen
+## Wer in derselben Ebene ist, sieht dieselben Gegner. Der Spieler, der zuerst da war, steuert sie.
+## Jeder Sieg gibt allen in der Ebene Beute.
+
+## [Peer, Position, Sekunden in der Ebene] aller Mitspieler in meiner Ebene
+func dun_players() -> Array:
+	var out: Array = []
+	var m := g()
+	if not active() or m == null or not m.dun:
+		return out
+	var key: String = m.dungeon.inst_key()
+	for id in players.keys():
+		var st: Array = players[id]["st"]
+		if st.size() > 14 and str(st[11]) == key and float(players[id]["t"]) < 3.0:
+			out.append([id, Vector2(float(st[0]), float(st[1])), float(st[14])])
+	return out
+
+
+## Startwert eines Mitspielers, der gerade in so einem Gebiet ist (0 = keiner)
+func dun_seed_of(tag: String) -> int:
+	if not active():
+		return 0
+	for id in players.keys():
+		var st: Array = players[id]["st"]
+		if st.size() > 14 and str(st[13]) == tag and int(st[12]) != 0 and float(players[id]["t"]) < 3.0:
+			return int(st[12])
+	return 0
+
+
+@rpc("any_peer", "unreliable_ordered")
+func _dmobs(key: String, pk: Array) -> void:
+	var m := g()
+	if m == null or not _snapped or not m.dun or m.dungeon.inst_key() != key:
+		return
+	m.dungeon.net_apply(pk)
+
+
+func dun_hit(master: int, key: String, id: int, dmg: float, dir: Vector2) -> void:
+	if active() and master > 0:
+		_dhit.rpc_id(master, key, id, dmg, dir)
+
+
+@rpc("any_peer", "reliable")
+func _dhit(key: String, id: int, dmg: float, dir: Vector2) -> void:
+	var m := g()
+	if m != null and m.dun and m.dungeon.inst_key() == key:
+		m.dungeon.net_hit(id, dmg, dir)
+
+
+func dun_hurt(peer: int, dmg: int, from: Vector2) -> void:
+	var m := g()
+	if active() and m != null and m.dun:
+		_dhurt.rpc_id(peer, m.dungeon.inst_key(), dmg, from)
+
+
+@rpc("any_peer", "reliable")
+func _dhurt(key: String, dmg: int, from: Vector2) -> void:
+	var m := g()
+	if m != null and m.dun and m.dungeon.inst_key() == key:
+		m.hurt_player(dmg, from)
